@@ -88,6 +88,108 @@ button {
   overflow: hidden;
 }
 
+/* GUI mount root: sits above the visuals canvas. */
+.ui-root {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.ui-root > * {
+  pointer-events: auto;
+}
+
+.game-screen {
+  background:
+    radial-gradient(ellipse at 50% 78%, rgba(28, 34, 44, 0.55), transparent 62%),
+    radial-gradient(ellipse at 50% 20%, rgba(30, 38, 50, 0.28), transparent 55%),
+    #020305;
+  pointer-events: none;
+}
+
+#stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: auto;
+}
+
+.ui-overlays {
+  position: absolute;
+  inset: 0;
+  z-index: 120;
+  pointer-events: none;
+}
+
+.ui-overlays > * {
+  pointer-events: auto;
+}
+
+/* Temporary camera feed fill until VISUALS mounts into #camera-feed. */
+.feed-fallback {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.feed-visual[data-location='bar'] .feed-fallback {
+  background: radial-gradient(ellipse at 50% 34%, #2a2119, #0b0a08 72%);
+}
+
+.feed-visual[data-location='mertvyak'] .feed-fallback {
+  background: radial-gradient(ellipse at 50% 34%, #1a2320, #070908 72%);
+}
+
+.feed-visual[data-location='fixprice'] .feed-fallback {
+  background: radial-gradient(ellipse at 50% 34%, #22303a, #080b0d 72%);
+}
+
+.feed-visual[data-location='ozon'] .feed-fallback {
+  background: radial-gradient(ellipse at 50% 34%, #1b2b3c, #070a0d 72%);
+}
+
+.feed-visual[data-location='outdoor'] .feed-fallback {
+  background: radial-gradient(ellipse at 50% 34%, #1c2126, #060708 72%);
+}
+
+.feed-visual[data-location='warehouse'] .feed-fallback {
+  background: radial-gradient(ellipse at 50% 34%, #232019, #070605 72%);
+}
+
+.feed-visual[data-location='cove'] .feed-fallback {
+  background: radial-gradient(ellipse at 50% 34%, #1e1a24, #060507 72%);
+}
+
+.feed-anim {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  height: 86%;
+  max-width: 92%;
+  object-fit: contain;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 12px 30px rgba(0, 0, 0, 0.9)) contrast(1.08);
+  animation: feed-entity-in 260ms ease-out;
+}
+
+.feed-anim:nth-child(2) {
+  left: 32%;
+  height: 74%;
+}
+
+.feed-anim:nth-child(3) {
+  left: 68%;
+  height: 74%;
+}
+
+@keyframes feed-entity-in {
+  from { opacity: 0; transform: translate(-50%, 10px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+
 .scanlines::after {
   content: '';
   position: absolute;

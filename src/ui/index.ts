@@ -1,3 +1,7 @@
+import './styles.css';
+
+export { mountUi } from './App';
+export type { UiHandle } from './App';
 export { createHud } from './Hud';
 export type { HudView } from './Hud';
 export { createMenuScreen } from './MenuScreen';

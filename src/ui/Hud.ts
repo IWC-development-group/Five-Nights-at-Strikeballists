@@ -39,7 +39,7 @@ export function createHud(handlers: HudHandlers): HudView {
 
   const usageBars: HTMLElement[] = [];
   const usageHost = el('div', { class: 'usage-bars' });
-  for (let i = 0; i < 5; i += 1) {
+  for (let i = 0; i < 6; i += 1) {
     const bar = el('span', { class: 'usage-bar' });
     usageBars.push(bar);
     usageHost.appendChild(bar);
