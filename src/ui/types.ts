@@ -1,0 +1,91 @@
+/**
+ * GUI-local presentation types. These intentionally do NOT import src/core or
+ * src/types/game.ts: the adapter in App.ts maps the core contract onto them.
+ * Owner: Agent_1 (GUI).
+ */
+
+export type UiDoorSide = 'left' | 'right';
+
+export interface NightOption {
+  id: number;
+  label: string;
+  subtitle?: string;
+  locked: boolean;
+}
+
+export interface MenuProps {
+  nights: readonly NightOption[];
+  selectedNight: number;
+  canStart: boolean;
+}
+
+export interface MenuHandlers {
+  onSelectNight: (id: number) => void;
+  onStart: () => void;
+}
+
+export interface DoorUiState {
+  doorClosed: boolean;
+  lightOn: boolean;
+}
+
+export interface HudProps {
+  nightLabel: string;
+  timeLabel: string;
+  powerPercent: number;
+  usageBars: number;
+  maxUsageBars: number;
+  left: DoorUiState;
+  right: DoorUiState;
+  monitorUp: boolean;
+  blackout: boolean;
+}
+
+export interface HudHandlers {
+  onToggleDoor: (side: UiDoorSide) => void;
+  onToggleLight: (side: UiDoorSide) => void;
+  onToggleMonitor: () => void;
+}
+
+export type MessageKind = 'info' | 'warn' | 'danger';
+
+export interface CameraInfo {
+  id: string;
+  code: string;
+  name: string;
+  description?: string;
+}
+
+export interface TabletProps {
+  cameras: readonly CameraInfo[];
+  selectedId: string | null;
+  staticLevel: number;
+  jammed: boolean;
+  occupied: readonly string[];
+  nightLabel: string;
+  timeLabel: string;
+}
+
+export interface TabletHandlers {
+  onSelectCamera: (id: string) => void;
+  onClose: () => void;
+}
+
+export interface ResultStat {
+  label: string;
+  value: string;
+}
+
+export interface ResultAction {
+  label: string;
+  primary?: boolean;
+  onClick: () => void;
+}
+
+export interface ResultProps {
+  kind: 'gameover' | 'victory';
+  kicker: string;
+  title: string;
+  subtitle: string;
+  stats: readonly ResultStat[];
+}

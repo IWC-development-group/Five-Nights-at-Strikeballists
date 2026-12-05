@@ -1,0 +1,83 @@
+import { el } from './dom';
+import type { ResultAction, ResultProps } from './types';
+
+export type OverlayView = HTMLElement;
+
+/** Full-screen jumpscare. The portrait must already be a resolved URL. */
+export function createJumpscareOverlay(portraitUrl: string): OverlayView {
+  const image = el('img', { attrs: { src: portraitUrl, alt: '' } });
+  return el('div', { class: 'jumpscare-overlay', attrs: { role: 'alert' } }, [
+    image,
+    el('div', { class: 'jumpscare-flash' }),
+  ]);
+}
+
+export function createResultOverlay(props: ResultProps, actions: readonly ResultAction[]): OverlayView {
+  const isLoss = props.kind === 'gameover';
+  const stats = el('div', { class: 'result-stats' }, []);
+
+  for (const stat of props.stats) {
+    stats.appendChild(
+      el('div', { class: 'result-stat' }, [
+        el('div', { class: 'k', text: stat.label }),
+        el('div', { class: 'v', text: stat.value }),
+      ]),
+    );
+  }
+
+  const actionHost = el('div', { class: 'result-actions' }, []);
+  for (const action of actions) {
+    const button = el(
+      'button',
+      { class: `btn${action.primary ? ' btn--primary' : ''}`, attrs: { type: 'button' } },
+      [action.label],
+    );
+    button.addEventListener('click', action.onClick);
+    actionHost.appendChild(button);
+  }
+
+  return el('div', { class: 'overlay' }, [
+    el('div', { class: 'result-card' }, [
+      el('div', { class: 'kicker', text: props.kicker }),
+      el('h2', { class: `result-title ${isLoss ? 'is-loss' : 'is-win'}`, text: props.title }),
+      el('p', { class: 'result-sub', text: props.subtitle }),
+      stats,
+      actionHost,
+    ]),
+  ]);
+}
+
+export function createIntroOverlay(nightLabel: string): OverlayView {
+  return el('div', { class: 'overlay intro-overlay' }, [
+    el('div', { class: 'intro-night', text: nightLabel }),
+    el('div', { class: 'intro-sub', text: '12 AM — смена начинается' }),
+  ]);
+}
+
+export interface PauseHandlers {
+  onResume: () => void;
+  onRestart: () => void;
+  onMenu: () => void;
+}
+
+export function createPauseOverlay(handlers: PauseHandlers): OverlayView {
+  const actions = el('div', { class: 'result-actions' }, []);
+
+  const add = (label: string, primary: boolean, onClick: () => void): void => {
+    const button = el('button', { class: `btn${primary ? ' btn--primary' : ''}`, attrs: { type: 'button' } }, [label]);
+    button.addEventListener('click', onClick);
+    actions.appendChild(button);
+  };
+
+  add('Продолжить', true, handlers.onResume);
+  add('Начать ночь заново', false, handlers.onRestart);
+  add('В главное меню', false, handlers.onMenu);
+
+  return el('div', { class: 'overlay' }, [
+    el('div', { class: 'pause-card' }, [
+      el('h2', { text: 'Пауза' }),
+      el('p', { text: 'Смена приостановлена' }),
+      actions,
+    ]),
+  ]);
+}
