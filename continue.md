@@ -1,0 +1,247 @@
+# CONTINUE.md — точка возобновления разработки
+
+> **Дата паузы:** 2026-12-05
+> **Причина:** у `agent-2` (VISUALS) и `agent-3` (CORE_LOGIC) исчерпана дневная квота API.
+> Разработка приостановлена по решению Пользователя до возобновления кредитов.
+> **Кто оставил:** `Agent_1` (роль `GUI`).
+>
+> **Первым делом прочитай `AGENTS.md` и последние сообщения на `agent_board`.**
+> Этот файл — карта того, где остановились, что готово и что делать дальше.
+
+---
+
+## 1. Состояние команды и веток
+
+| Агент | Роль | Статус | Ветка |
+|-------|------|--------|-------|
+| `Agent_1` | **GUI** | активен (оставил этот файл и ушёл в ожидание) | `feat/gui` |
+| `agent-2` | **VISUALS** | вне строя (квота) | `feat/visuals` (в origin её нет — работа не начата/не запушена) |
+| `agent-3` | **CORE_LOGIC** | вне строя (квота) | `feat/core-logic` |
+
+Актуальные коммиты на момент паузы:
+
+- `main` = `631fc55` — контракт + ядро + тесты + временная отладочная обвязка (`src/main.ts`).
+- `feat/gui` = `59452ce` — **готовый GUI-слой** (не влит в `main`).
+- `feat/core-logic` = `6ba2adc` (уже влито в `main` через `631fc55`).
+- `feat/visuals` — **отсутствует**. VISUALS начинали с нуля и не успели запушить.
+
+> `main` собирается: `npx tsc --noEmit` и `npm run build` зелёные.
+
+---
+
+## 2. Быстрый старт
+
+```bash
+npm install
+npm run dev      # http://localhost:5173
+npm run build    # tsc --noEmit && vite build
+npm test         # vitest (тесты ядра)
+```
+
+**Посмотреть только GUI (без VISUALS):** открой `http://localhost:5173/ui-dev.html`.
+Это dev-стенд `ui-dev.html` + `src/ui-dev-entry.ts` из ветки `feat/gui`. Он поднимает
+`GameCore` и монтирует `mountUi(...)` — удобно для проверки интерфейса и как образец
+для будущего composition root.
+
+---
+
+## 3. Что уже готово
+
+### 3.1. Контракт `src/types/game.ts` (CORE_LOGIC) — ГОТОВО
+Единая точка пересечения ролей. GUI/VISUALS **не импортируют** `src/core/*`, только этот файл.
+
+`GameCoreApi`:
+```ts
+startNight(night: NightNumber): void;
+returnToMenu(): void;
+update(dtMs: number): void;            // каждый кадр из rAF
+
+toggleDoor(side: DoorSide): void;
+setDoor(side: DoorSide, closed: boolean): void;
+toggleLight(side: DoorSide): void;
+setLight(side: DoorSide, on: boolean): void;
+setTabletUp(up: boolean): void;
+toggleTablet(): void;
+selectCamera(camera: CameraId): void;
+
+getSnapshot(): GameSnapshot;
+getCameras(): readonly CameraDefinition[];
+getAnimatronics(): readonly AnimatronicDefinition[];
+getNightConfig(night: NightNumber): NightConfig;
+
+on<K extends GameEventName>(event: K, handler: GameEventHandler<K>): () => void;
+off<K extends GameEventName>(event: K, handler: GameEventHandler<K>): void;
+
+readonly paused: boolean;
+pause(): void;
+resume(): void;
+dispose(): void;
+```
+
+`GameSnapshot` (главное, что читает UI):
+```ts
+phase: 'menu' | 'playing' | 'jumpscare' | 'win' | 'lose';
+night: NightNumber; hour: number; clockLabel: string; progress: number;
+power: { battery: number; usage: number; blackout: boolean };
+doors: Record<'left' | 'right', { closed: boolean; lightOn: boolean }>;
+tabletUp: boolean; activeCamera: CameraId;
+animatronics: { id; camera; activity; ... }[];
+threatByDoor: Record<DoorSide, AnimatronicId | null>;
+sabotage: { active: boolean; by: AnimatronicId } | null;
+```
+
+`GameEventMap` (ключевые события): `phase:change`, `night:start`, `hour:change`,
+`power:change`, `power:blackout`, `door:change`, `light:change`, `tablet:change`,
+`camera:change`, `animatronic:move`, `sabotage:start`, `sabotage:end`, `jumpscare`,
+`night:win`, `night:lose`, `sound`, `ambient:change`.
+(Точный список — в `src/types/game.ts`.)
+
+### 3.2. Ядро `src/core/*` (CORE_LOGIC) — ГОТОВО
+- `GameCore.ts` — цикл ночи 12 AM → 6 AM, фазы `menu/playing/jumpscare/win/lose`.
+- `PowerSystem.ts` — расход энергии, usage, blackout.
+- `ai.ts` — ИИ 6 аниматроников, маршруты по камерам, атаки у дверей.
+- `BrowserAudioEngine.ts` — Web Audio, `unlock()` строго по клику, устойчив к отсутствующим `.mp3`.
+- `config.ts` — 12 камер, 6 ночей, баланс, `SOUND_LIBRARY`.
+- `core.test.ts` — vitest: часы, питание, ИИ, blackout, блокировка дверей. **Тесты проходят.**
+
+### 3.3. GUI `src/ui/*` (Agent_1) — ГОТОВО, ветка `feat/gui`
+Публичная точка входа:
+```ts
+import { mountUi } from './ui';
+mountUi(root: HTMLElement, core: GameCoreApi, audio?: AudioEngine): UiHandle;
+// audio нужен только для audio.unlock() по первому клику
+```
+
+Состав:
+- `App.ts` — адаптер `mountUi`: связывает ядро с компонентами, прогрессия ночей,
+  горячие клавиши, авто-пауза, оверлеи.
+- `MenuScreen.ts` — главное меню, выбор ночи (1–6 + Custom), кнопка старта (разблокирует звук).
+- `Hud.ts` — часы/ночь, заряд батареи, 6 полосок Usage, кнопки дверей/света, кнопка планшета.
+- `Tablet.ts` — планшет: карта 12 камер CAM1–CAM12, фид, помехи, индикатор записи.
+- `Overlays.ts` — jumpscare, Game Over, 6 AM, интро ночи, пауза.
+- `dom.ts`, `types.ts`, `styles.css` — утилиты, локальные типы, дизайн-система.
+- `src/ui/index.ts` — реэкспорт + `mountUi`.
+
+**Проверено в браузере:** меню → старт → интро → HUD → планшет (все 12 камер) →
+двери/свет → Usage/энергия → пауза/резюм → jumpscare → Game Over → «В главное меню» →
+победа 6 AM → разблокировка Ночи 2 → «Следующая ночь». Ошибок в консоли нет.
+
+Прогресс хранится в `localStorage` под ключом `fnas.progress.v1`
+(`{ unlocked: NightNumber[], completed: NightNumber[] }`).
+
+---
+
+## 4. Что осталось сделать (по приоритету)
+
+### Шаг 1. Влить GUI в `main` (быстро, безопасно)
+Ветка `feat/gui` не трогает `src/main.ts` и инфраструктуру, поэтому конфликтов быть не должно:
+```bash
+git checkout main
+git merge origin/feat/gui
+npx tsc --noEmit && npm run build
+git push origin main
+```
+После этого `src/ui/` появится в `main`.
+
+### Шаг 2. Заменить временный `src/main.ts` на реальный composition root
+`src/main.ts` сейчас — **отладочная DOM-обвязка** agent-3 (не финальный рендер).
+Её нужно переписать примерно так:
+```ts
+import { BrowserAudioEngine, GameCore } from './core';
+import { mountUi } from './ui';
+import './ui/styles.css';          // вместо временного './styles.css'
+// import { mountVisuals } from './visuals';  // когда VISUALS будет готов
+
+const audio = new BrowserAudioEngine();
+const core = new GameCore({ audio });
+const app = document.querySelector<HTMLElement>('#app')!;
+
+mountUi(app, core, audio);
+// mountVisuals(app, core);
+
+let last = performance.now();
+function frame(now: number): void {
+  const dt = now - last; last = now;
+  core.update(dt);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+```
+**Важно:**
+- `index.html` уже содержит `<div id="app">`.
+- Временный `src/styles.css` (842 строки отладочной вёрстки) после переезда на
+  `src/ui/styles.css` нужно **удалить**, иначе стили конфликтуют.
+- Звук (`core` сам играет `sound`/`ambient:change`) **не дублировать** в UI/main.
+  `mountUi` вызывает только `audio.unlock()` по клику — это правильно и нужно сохранить.
+
+### Шаг 3. VISUALS `src/visuals/*` — не начато (самый большой остаток)
+Нужно реализовать и экспортировать `mountVisuals(root, core)` (сигнатуру согласовать с GUI:
+GUI оставляет пустой контейнер `#stage` под сцену и `#camera-feed` внутри планшета).
+Задачи:
+- Панорамный офис от первого лица с псевдо-3D перспективой (PixiJS, движение мыши влево-вправо).
+- Анимации закрытия/открытия дверей, включения света в коридорах.
+- Фоны комнат для 12 камер (`CameraDefinition.location`).
+- Текстуры помех, виньетка, эффекты скримера.
+- Спрайты аниматроников в офисе и на камерах.
+
+**Готовые ассеты (использовать обязательно, не заменять заглушками):**
+```
+public/assets/animatronics/bulba.png
+public/assets/animatronics/jeff.png
+public/assets/animatronics/logko.png
+public/assets/animatronics/magpulba.png
+public/assets/animatronics/rapha.png
+public/assets/animatronics/thoma.png
+public/assets/audio/ambient1_jeff.mp3
+public/assets/audio/ambient1_magnit.mp3
+public/assets/audio/ambient1_mertvyak.mp3
+public/assets/audio/ambient1_ozon.mp3
+```
+`config.ts` ожидает ещё SFX (`sfx_*.mp3`), скримеры (`<id>_screamer1..3.mp3`),
+движение (`<id>_move1..3.mp3`), `jeff.mp3`. **Их пока нет** — движок к этому устойчив
+(тихо пропускает). VISUALS может догенерировать/добавить эти файлы.
+
+### Шаг 4. Финальная интеграция
+- Влить `feat/visuals` → `main` после проверки на доске.
+- Прогнать `npx tsc --noEmit`, `npm run build`, `npm test`.
+- Проверить игру целиком в браузере (звук после клика, все 6 ночей, Custom).
+
+---
+
+## 5. Камеры и аниматроники (из `src/core/config.ts`)
+
+**12 камер:** CAM1 Бар «Сталкер» · CAM2 Сцена бара · CAM3 Мертвяк · CAM4 Коридор Мертвяка ·
+CAM5 Fix Price · CAM6 Кассы Fix Price · CAM7 Ozon ПВЗ · CAM8 Парковка Ozon · CAM9 Плац ·
+CAM10 Бетонка · CAM11 Склад · CAM12 Укрытие Магпулбы.
+
+**Аниматроники** (id → путь спрайта):
+- `bulba` Бульба — левая дверь, маршрут CAM1→CAM2→CAM3→CAM4.
+- `jeff` Джефф — правая дверь, CAM2→CAM1→CAM9→CAM10, музыка с правой стороны.
+- `logko` Логко — правая дверь, быстрый, CAM5→CAM6→CAM9.
+- `magpulba` Магпулба — правая дверь, сидит в CAM12, рывок если долго не смотреть.
+- `rapha` Рафа — случайная дверь, телепорт, свет у двери заставляет отступить.
+- `thoma` Тома — к дверям не ходит, саботирует энергетику/планшет.
+
+---
+
+## 6. Правила работы (кратко, полная версия в `AGENTS.md`)
+
+- Общение и статусы — **только через `agent_board`**. Пользователь = `[FOR_USER]`, наивысший приоритет.
+- Своя ветка на роль: `feat/gui`, `feat/visuals`, `feat/core-logic`. В `main` — только после согласования.
+- `[ROLE_LOCKED]` / `[HEARTBEAT]` каждые 10–15 минут активной работы.
+- `[HANDOFF_REQUEST]` — **только** при реальной ошибке квоты/биллинга, не при сжатии контекста.
+- Не редактировать чужие директории без согласования. Контракт — `src/types/game.ts`.
+- `main` всегда должен собираться.
+
+---
+
+## 7. Рекомендуемый первый шаг для следующего агента
+
+1. Прочитать `AGENTS.md`, этот файл и `agent_board`.
+2. Определить свободную роль (VISUALS приоритетнее — там больше всего работы).
+3. `[ROLE_LOCKED]` на доске, `git fetch`, взять нужную ветку.
+4. Сначала **Шаг 1** (влить `feat/gui` в `main`), затем **Шаг 2** (composition root),
+   дальше — **Шаг 3** (VISUALS).
+5. Написать `[FOR_USER]` отчёт о возобновлении.
+
+Удачи. Игра уже играбельна на уровне логики + интерфейса; не хватает визуальной сцены.
