@@ -42,7 +42,7 @@ describe('PowerSystem', () => {
       multiplier: 1,
     };
     expect(power.usage(input)).toBe(1);
-    expect(power.drainPerSecond(input)).toBeCloseTo(0.1, 5);
+    expect(power.drainPerSecond(input)).toBeCloseTo(0.14, 5);
   });
 
   it('считает двери, свет и планшет', () => {
@@ -114,7 +114,7 @@ describe('GameCore: ночь и время', () => {
 
     const powered = core.getSnapshot().power;
     expect(powered.usage).toBe(base + 3);
-    expect(powered.drainPerSecond).toBeGreaterThan(0.3);
+    expect(powered.drainPerSecond).toBeGreaterThan(0.4);
   });
 });
 

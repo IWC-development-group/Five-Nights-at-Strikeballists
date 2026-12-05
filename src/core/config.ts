@@ -230,8 +230,8 @@ export const BALANCE = {
   doorDwellMs: 2_800,
   /** Откат после того, как игрок закрыл дверь. */
   retreatCooldownMs: 9_000,
-  /** Базовый расход энергии (%/с) при usage = 1. */
-  baseDrainPerSecond: 0.1,
+  /** Базовый расход энергии (%/с) при usage = 1. 0.14 => ночь в 270 c съедает ~38%. */
+  baseDrainPerSecond: 0.14,
   /** Потолок usage (для HUD-полосок). */
   maxUsage: 6,
 
