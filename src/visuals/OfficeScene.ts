@@ -1,0 +1,475 @@
+/**
+ * Сцена офиса на PixiJS.
+ *
+ * Окружение — реальные фотографии (см. CREDITS.md): панорама заброшенного
+ * помещения, коридор за дверями и металлическая роллета. Pixi отвечает за
+ * панорамирование фона, сдвиг дверей, свет, спрайты аниматроников и тряску
+ * при скримере. Никакой игровой логики здесь нет — только `getSnapshot()`.
+ */
+
+import { Application, Assets, Container, Graphics, Sprite, Texture } from 'pixi.js';
+import type { AnimatronicId, DoorSide, GameCoreApi, GameSnapshot } from '../types/game';
+import { DOOR_IMAGE, HALL_IMAGE, OFFICE_IMAGE, assetUrl } from './assets';
+
+const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
+const lerp = (from: number, to: number, t: number): number => from + (to - from) * t;
+
+function flicker(now: number, speed = 0.013): number {
+  return 0.5 + 0.5 * Math.sin(now * speed) * Math.sin(now * speed * 2.17 + 1.3);
+}
+
+interface DoorRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface OfficeSceneHandle {
+  render(snapshot: GameSnapshot, now: number, dtMs: number): void;
+  dispose(): void;
+  /** Диагностика для dev-консоли. */
+  debug(): Record<string, unknown>;
+  /** Средняя яркость областей сцены (проверка рендера без скриншотов). */
+  probe(): Record<string, unknown>;
+}
+
+async function loadTexture(path: string): Promise<Texture | null> {
+  try {
+    return await Assets.load<Texture>(assetUrl(path));
+  } catch {
+    return null;
+  }
+}
+
+export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): OfficeSceneHandle {
+  const definitions = core.getAnimatronics();
+
+  const app = new Application();
+  const shake = new Container();
+  const doors: Record<DoorSide, DoorRect> = {
+    left: { x: 0, y: 0, w: 0, h: 0 },
+    right: { x: 0, y: 0, w: 0, h: 0 },
+  };
+
+  let ready = false;
+  let disposed = false;
+  let screenW = 0;
+  let screenH = 0;
+
+  let backdrop: Sprite | null = null;
+  let fallback: Graphics | null = null;
+  let shade: Graphics | null = null;
+  const halls: Partial<Record<DoorSide, Sprite>> = {};
+  const shutters: Partial<Record<DoorSide, Sprite>> = {};
+  const beams: Record<DoorSide, Graphics> = { left: new Graphics(), right: new Graphics() };
+  const frames: Record<DoorSide, Graphics> = { left: new Graphics(), right: new Graphics() };
+  const lamps: Record<DoorSide, Graphics> = { left: new Graphics(), right: new Graphics() };
+  const entities = new Container();
+  const sprites = new Map<AnimatronicId, Sprite>();
+
+  const closedAmount: Record<DoorSide, number> = { left: 0, right: 0 };
+  const lightAmount: Record<DoorSide, number> = { left: 0, right: 0 };
+
+  let pan = 0;
+  let targetPan = 0;
+  let shakeUntil = 0;
+  let flashAmount = 0;
+  let lastPhase: GameSnapshot['phase'] = core.getSnapshot().phase;
+
+  // DOM-эффекты поверх канваса: виньетка, блэкаут, глаза, вспышка.
+  const fx = document.createElement('div');
+  fx.className = 'visuals-office-fx';
+  const vignette = document.createElement('div');
+  vignette.className = 'visuals-vignette';
+  const blackout = document.createElement('div');
+  blackout.className = 'visuals-blackout';
+  const eyes = document.createElement('div');
+  eyes.className = 'visuals-eyes';
+  const eyeLeft = document.createElement('span');
+  const eyeRight = document.createElement('span');
+  eyes.append(eyeLeft, eyeRight);
+  const flash = document.createElement('div');
+  flash.className = 'visuals-flash';
+  fx.append(vignette, blackout, eyes, flash);
+
+  function onPointerMove(event: PointerEvent): void {
+    targetPan = clamp((event.clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
+  }
+
+  function layout(w: number, h: number): void {
+    screenW = w;
+    screenH = h;
+
+    if (backdrop && backdrop.texture.width > 0) {
+      const cover = Math.max(w / backdrop.texture.width, h / backdrop.texture.height) * 1.22;
+      backdrop.width = backdrop.texture.width * cover;
+      backdrop.height = backdrop.texture.height * cover;
+    }
+    if (fallback) {
+      fallback.clear().rect(0, 0, w, h).fill(0x040608);
+    }
+    if (shade) {
+      shade.clear().rect(0, 0, w, h).fill({ color: 0x05080c, alpha: 0.26 });
+    }
+
+    const doorW = clamp(w * 0.15, 150, 330);
+    const doorH = clamp(h * 0.62, 300, 700);
+    const doorY = h * 0.24;
+    doors.left = { x: w * 0.014, y: doorY, w: doorW, h: doorH };
+    doors.right = { x: w - doorW - w * 0.014, y: doorY, w: doorW, h: doorH };
+
+    for (const side of ['left', 'right'] as const) {
+      const rect = doors[side];
+
+      const hall = halls[side];
+      if (hall) {
+        hall.position.set(rect.x, rect.y);
+        hall.width = rect.w;
+        hall.height = rect.h;
+      }
+
+      const shutter = shutters[side];
+      if (shutter) {
+        shutter.position.set(rect.x, rect.y);
+        shutter.width = rect.w;
+        shutter.height = rect.h;
+      }
+
+      // Тёплый свет из проёма и косой луч на пол.
+      const beam = beams[side];
+      beam.clear();
+      beam.rect(rect.x, rect.y, rect.w, rect.h).fill({ color: 0xffd9a8, alpha: 0.16 });
+      const inner = side === 'left' ? rect.x + rect.w : rect.x;
+      const outward = side === 'left' ? Math.min(w, inner + w * 0.34) : Math.max(0, inner - w * 0.34);
+      beam.poly([inner, rect.y + rect.h, inner, rect.y + rect.h * 0.55, outward, h, inner, h]).fill({
+        color: 0xffcf92,
+        alpha: 0.07,
+      });
+      beam.alpha = 0;
+
+      // Рама проёма.
+      const frame = frames[side];
+      frame.clear();
+      frame.rect(rect.x - 8, rect.y - 8, rect.w + 16, rect.h + 16).fill(0x10151a);
+      frame.rect(rect.x, rect.y, rect.w, rect.h).stroke({ width: 2, color: 0x3a444d, alpha: 0.8 });
+      frame.rect(rect.x + 6, rect.y + 6, rect.w - 12, rect.h - 12).stroke({
+        width: 1,
+        color: 0x59666f,
+        alpha: 0.35,
+      });
+
+      // Индикатор двери рядом с проёмом.
+      const lamp = lamps[side];
+      const lx = side === 'left' ? rect.x + rect.w + 20 : rect.x - 20;
+      const ly = rect.y + 26;
+      lamp.clear();
+      lamp.circle(lx, ly, 10).fill({ color: 0x05080a, alpha: 0.9 });
+      lamp.circle(lx, ly, 10).stroke({ width: 2, color: 0x2b343b });
+    }
+
+    const entityHeight = doorH * 0.95;
+    for (const sprite of sprites.values()) {
+      const texture = sprite.texture;
+      if (!texture || texture.height === 0) continue;
+      let scale = entityHeight / texture.height;
+      if (texture.width * scale > doorW * 1.2) scale = (doorW * 1.2) / texture.width;
+      sprite.scale.set(scale);
+    }
+  }
+
+  function resize(w: number, h: number): void {
+    if (w <= 0 || h <= 0) return;
+    if (w === screenW && h === screenH) return;
+    app.renderer.resize(w, h);
+    layout(w, h);
+  }
+
+  async function boot(): Promise<void> {
+    try {
+      await app.init({
+        width: Math.max(320, window.innerWidth),
+        height: Math.max(240, window.innerHeight),
+        background: '#030507',
+        antialias: true,
+        autoDensity: true,
+        resolution: Math.min(2, window.devicePixelRatio || 1),
+        autoStart: false,
+        preference: 'webgl',
+      });
+    } catch {
+      return;
+    }
+
+    if (disposed) {
+      app.destroy(true);
+      return;
+    }
+    app.ticker.stop();
+
+    const [officeTexture, hallTexture, doorTexture] = await Promise.all([
+      loadTexture(OFFICE_IMAGE),
+      loadTexture(HALL_IMAGE),
+      loadTexture(DOOR_IMAGE),
+    ]);
+    if (disposed) return;
+
+    app.stage.addChild(shake);
+
+    if (officeTexture) {
+      backdrop = new Sprite(officeTexture);
+      backdrop.tint = 0xaab6c2;
+      shake.addChild(backdrop);
+    } else {
+      fallback = new Graphics();
+      shake.addChild(fallback);
+    }
+
+    shade = new Graphics();
+    shake.addChild(shade);
+
+    for (const side of ['left', 'right'] as const) {
+      if (hallTexture) {
+        const hall = new Sprite(hallTexture);
+        hall.tint = 0x232a30;
+        halls[side] = hall;
+        shake.addChild(hall);
+      }
+    }
+
+    shake.addChild(entities);
+
+    // Спрайты аниматроников — реальные PNG из public/assets.
+    await Promise.all(
+      definitions.map(async (definition) => {
+        try {
+          const texture = await Assets.load<Texture>(assetUrl(definition.sprite));
+          if (disposed || !texture) return;
+          const sprite = new Sprite(texture);
+          sprite.anchor.set(0.5, 1);
+          sprite.visible = false;
+          sprites.set(definition.id, sprite);
+          entities.addChild(sprite);
+        } catch {
+          /* Нет спрайта — персонаж просто не отрисуется. */
+        }
+      }),
+    );
+    if (disposed) return;
+
+    for (const side of ['left', 'right'] as const) {
+      shake.addChild(beams[side]);
+
+      if (doorTexture) {
+        const shutter = new Sprite(doorTexture);
+        shutter.tint = 0x8b949c;
+        shutters[side] = shutter;
+        shake.addChild(shutter);
+      }
+
+      shake.addChild(frames[side], lamps[side]);
+    }
+
+    stage.appendChild(app.canvas);
+    stage.appendChild(fx);
+    window.addEventListener('pointermove', onPointerMove);
+
+    ready = true;
+    screenW = 0;
+    screenH = 0;
+    layout(Math.max(320, stage.clientWidth || window.innerWidth), Math.max(240, stage.clientHeight || window.innerHeight));
+  }
+
+  function updateDoors(snapshot: GameSnapshot, dtMs: number): void {
+    const ease = Math.min(1, dtMs / 120);
+
+    for (const side of ['left', 'right'] as const) {
+      const targetClosed = snapshot.doors[side].closed ? 1 : 0;
+      closedAmount[side] = lerp(closedAmount[side], targetClosed, ease);
+
+      const shutter = shutters[side];
+      if (shutter) {
+        const rect = doors[side];
+        shutter.y = rect.y - rect.h * (1 - closedAmount[side]);
+        shutter.visible = closedAmount[side] > 0.001;
+      }
+
+      const targetLight = snapshot.doors[side].lightOn && !snapshot.power.blackout ? 1 : 0;
+      lightAmount[side] = lerp(lightAmount[side], targetLight, Math.min(1, dtMs / 100));
+      const beam = beams[side];
+      beam.alpha = lightAmount[side] * (snapshot.sabotage?.active ? 0.45 + flicker(performance.now(), 0.04) * 0.55 : 1);
+
+      const hall = halls[side];
+      if (hall) {
+        hall.tint = lightAmount[side] > 0.5 ? 0xcfd9e0 : 0x232a30;
+      }
+
+      const lamp = lamps[side];
+      const rect = doors[side];
+      if (lamp) {
+        const lx = side === 'left' ? rect.x + rect.w + 20 : rect.x - 20;
+        const ly = rect.y + 26;
+        lamp.clear();
+        lamp.circle(lx, ly, 10).fill({ color: 0x05080a, alpha: 0.9 });
+        lamp.circle(lx, ly, 10).stroke({ width: 2, color: 0x2b343b });
+        const color = snapshot.power.blackout
+          ? 0x1d2327
+          : snapshot.doors[side].closed
+            ? 0xff3b2f
+            : 0x3bd76b;
+        lamp.circle(lx, ly, 5).fill({ color, alpha: snapshot.power.blackout ? 0.45 : 0.95 });
+      }
+    }
+  }
+
+  function updateEntities(snapshot: GameSnapshot): void {
+    for (const sprite of sprites.values()) sprite.visible = false;
+
+    const perSide: Record<DoorSide, Array<{ id: AnimatronicId; activity: string }>> = { left: [], right: [] };
+    for (const state of snapshot.animatronics) {
+      if (state.door) perSide[state.door].push({ id: state.id, activity: state.activity });
+    }
+
+    for (const side of ['left', 'right'] as const) {
+      const rect = doors[side];
+      const lit = snapshot.doors[side].lightOn && !snapshot.power.blackout;
+      const group = perSide[side];
+
+      group.forEach((state, index) => {
+        const sprite = sprites.get(state.id);
+        if (!sprite) return;
+        const attacking = state.activity === 'attacking';
+        if (!lit && !attacking) return;
+
+        const offset = group.length > 1 ? (index - (group.length - 1) / 2) * rect.w * 0.34 : 0;
+        sprite.position.set(rect.x + rect.w / 2 + offset, rect.y + rect.h * 0.99);
+        sprite.visible = true;
+
+        if (attacking) {
+          sprite.alpha = 0.96;
+          sprite.tint = 0xffb3a3;
+        } else {
+          sprite.alpha = lit ? 1 : 0.5;
+          sprite.tint = lit ? 0xffffff : 0x141a1f;
+        }
+      });
+    }
+  }
+
+  function updateOverlays(snapshot: GameSnapshot, now: number, dtMs: number): void {
+    const blackoutTarget = snapshot.power.blackout ? 0.86 + flicker(now, 0.02) * 0.1 : 0;
+    blackout.style.opacity = String(lerp(Number(blackout.style.opacity) || 0, blackoutTarget, Math.min(1, dtMs / 140)));
+
+    const eyesTarget = snapshot.power.blackout && snapshot.power.blackoutElapsedMs > 700 ? 0.45 + flicker(now, 0.055) * 0.55 : 0;
+    eyes.style.opacity = String(lerp(Number(eyes.style.opacity) || 0, eyesTarget, Math.min(1, dtMs / 180)));
+
+    flashAmount = Math.max(0, flashAmount - dtMs / 620);
+    flash.style.opacity = String(flashAmount * 0.6);
+
+    fx.classList.toggle('is-jammed', Boolean(snapshot.sabotage?.active));
+    fx.classList.toggle('is-blackout', snapshot.power.blackout);
+  }
+
+  function render(snapshot: GameSnapshot, now: number, dtMs: number): void {
+    if (!ready || disposed) return;
+    if (stage.clientWidth <= 0 || stage.clientHeight <= 0) return;
+
+    resize(stage.clientWidth, stage.clientHeight);
+
+    if (snapshot.phase === 'jumpscare' && lastPhase !== 'jumpscare') {
+      shakeUntil = now + 800;
+      flashAmount = 1;
+    }
+    lastPhase = snapshot.phase;
+
+    pan = lerp(pan, targetPan + Math.sin(now * 0.00018) * 0.06, Math.min(1, dtMs / 200));
+
+    if (backdrop) {
+      const range = Math.max(0, (backdrop.width - screenW) / 2);
+      backdrop.x = (screenW - backdrop.width) / 2 - pan * range;
+      backdrop.y = (screenH - backdrop.height) / 2 - 8;
+    }
+
+    let shakeX = 0;
+    let shakeY = 0;
+    if (now < shakeUntil) {
+      const power = (shakeUntil - now) / 800;
+      shakeX = (Math.random() * 2 - 1) * 22 * power;
+      shakeY = (Math.random() * 2 - 1) * 14 * power;
+    }
+    shake.position.set(shakeX, shakeY);
+
+    updateDoors(snapshot, dtMs);
+    updateEntities(snapshot);
+    updateOverlays(snapshot, now, dtMs);
+
+    app.renderer.render(app.stage);
+  }
+
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    window.removeEventListener('pointermove', onPointerMove);
+    fx.remove();
+    if (ready) app.destroy(true, { children: true, texture: false, textureSource: false });
+    ready = false;
+    sprites.clear();
+  }
+
+  void boot();
+
+  return {
+    render,
+    dispose,
+    debug() {
+      return {
+        ready,
+        screenW,
+        screenH,
+        stageChildren: shake.children.length,
+        backdrop: backdrop
+          ? { w: backdrop.texture.width, h: backdrop.texture.height, x: backdrop.x, y: backdrop.y, width: backdrop.width, height: backdrop.height }
+          : null,
+        halls: Object.keys(halls),
+        shutters: Object.fromEntries(
+          Object.entries(shutters).map(([side, sprite]) => [side, sprite ? { y: sprite.y, visible: sprite.visible, w: sprite.width, h: sprite.height } : null]),
+        ),
+        spriteCount: sprites.size,
+        closedAmount,
+        lightAmount,
+        doors,
+      };
+    },
+    probe() {
+      try {
+        app.renderer.render(app.stage);
+        const { pixels, width, height } = app.renderer.extract.pixels(app.stage);
+        const region = (x0: number, y0: number, x1: number, y1: number) => {
+          let sum = 0;
+          let sumSq = 0;
+          let count = 0;
+          for (let y = Math.floor(y0 * height); y < Math.floor(y1 * height); y += 4) {
+            for (let x = Math.floor(x0 * width); x < Math.floor(x1 * width); x += 4) {
+              const index = (y * width + x) * 4;
+              const lum = 0.2126 * pixels[index] + 0.7152 * pixels[index + 1] + 0.0722 * pixels[index + 2];
+              sum += lum;
+              sumSq += lum * lum;
+              count += 1;
+            }
+          }
+          const mean = count ? sum / count : 0;
+          return { mean: Number(mean.toFixed(1)), sd: Number(Math.sqrt(Math.max(0, sumSq / count - mean * mean)).toFixed(1)) };
+        };
+        return {
+          width,
+          height,
+          center: region(0.35, 0.3, 0.65, 0.7),
+          left: region(0.02, 0.25, 0.16, 0.75),
+          right: region(0.84, 0.25, 0.98, 0.75),
+        };
+      } catch (error) {
+        return { error: String(error) };
+      }
+    },
+  };
+}

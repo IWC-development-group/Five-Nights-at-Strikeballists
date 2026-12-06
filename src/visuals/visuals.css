@@ -1,0 +1,219 @@
+/**
+ * Стили слоя VISUALS.
+ *
+ * Только эффекты поверх реальных фотографий: виньетка, блэкаут, вспышка,
+ * сетка камеры и анимации спрайтов. Дизайн HUD/планшета остаётся в src/ui.
+ */
+
+/* --------------------------------------------------------------------------
+   Офис (#stage)
+   -------------------------------------------------------------------------- */
+
+.visuals-office-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.visuals-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 44%, transparent 48%, rgba(0, 0, 0, 0.62) 100%),
+    linear-gradient(180deg, rgba(2, 4, 7, 0.35), transparent 22%, transparent 74%, rgba(0, 0, 0, 0.55));
+}
+
+.visuals-blackout {
+  position: absolute;
+  inset: 0;
+  background: #010204;
+  opacity: 0;
+}
+
+.visuals-eyes {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  display: flex;
+  gap: 26px;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+}
+
+.visuals-eyes span {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ff8a3c;
+  box-shadow: 0 0 18px 7px rgba(255, 110, 30, 0.5);
+  animation: visuals-eye-pulse 2.6s ease-in-out infinite;
+}
+
+.visuals-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 45%, #b3251b, #560b08 70%);
+  mix-blend-mode: screen;
+  opacity: 0;
+}
+
+.visuals-office-fx.is-jammed .visuals-vignette {
+  animation: visuals-office-flicker 0.16s steps(2) infinite;
+}
+
+@keyframes visuals-eye-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+@keyframes visuals-office-flicker {
+  0% { opacity: 1; }
+  100% { opacity: 0.55; }
+}
+
+/* --------------------------------------------------------------------------
+   Камера (.feed-visual)
+   -------------------------------------------------------------------------- */
+
+.visuals-camera {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #04060a;
+}
+
+.visuals-camera.is-hidden {
+  display: none;
+}
+
+.feed-visual .visuals-camera-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  filter: saturate(0.62) contrast(1.08) brightness(0.72) sepia(0.1);
+  transform: scale(1.02);
+  transition: opacity 0.18s linear, filter 0.2s linear;
+}
+
+.visuals-camera-entities {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.feed-visual .visuals-entity {
+  position: absolute;
+  bottom: -2%;
+  width: auto;
+  max-width: 46%;
+  object-fit: contain;
+  transform: translateX(-50%);
+  transform-origin: 50% 100%;
+  animation: visuals-entity-in 0.4s ease-out both, visuals-entity-breathe 6s ease-in-out infinite;
+}
+
+.visuals-entity.is-alert {
+  animation: visuals-entity-in 0.4s ease-out both, visuals-entity-jitter 0.9s steps(2) infinite;
+}
+
+.visuals-entity.is-idle {
+  animation: visuals-entity-in 0.4s ease-out both, visuals-entity-idle 9s ease-in-out infinite;
+}
+
+@keyframes visuals-entity-idle {
+  0%, 100% { transform: translateX(-50%) translateY(0); }
+  50% { transform: translateX(-50%) translateY(-2px); }
+}
+
+.visuals-camera::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 50% 50%, transparent 46%, rgba(0, 0, 0, 0.6) 100%),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.16) 0 1px, transparent 1px 3px);
+  opacity: 0.85;
+}
+
+.visuals-camera-offline {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #8d2a22;
+  font-size: 13px;
+  letter-spacing: 0.42em;
+  text-transform: uppercase;
+  text-shadow: 0 0 14px rgba(190, 40, 30, 0.55);
+  background: rgba(2, 3, 5, 0.7);
+}
+
+.visuals-camera-offline span:last-child {
+  font-size: 9px;
+  letter-spacing: 0.3em;
+  color: #5a5f66;
+}
+
+.visuals-camera.is-blackout .visuals-camera-bg,
+.visuals-camera.is-blackout .visuals-camera-entities {
+  opacity: 0.04;
+}
+
+.visuals-camera.is-blackout .visuals-camera-offline {
+  display: flex;
+}
+
+.visuals-camera.is-jammed .visuals-camera-bg {
+  filter: grayscale(1) contrast(1.25) brightness(0.5);
+  transform: scale(1.05);
+}
+
+.visuals-camera.is-jammed .visuals-entity {
+  opacity: 0.25;
+  filter: grayscale(1) blur(1px) !important;
+}
+
+.visuals-camera.is-switching .visuals-camera-bg {
+  animation: visuals-channel-switch 0.26s steps(2) 1;
+}
+
+@keyframes visuals-channel-switch {
+  0% { transform: scale(1.06) translateY(-4px); filter: brightness(1.5) saturate(0.2); }
+  50% { transform: scale(1.1) translateY(3px); filter: brightness(0.5) saturate(0); }
+  100% { transform: scale(1.02); }
+}
+
+@keyframes visuals-entity-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes visuals-entity-breathe {
+  0%, 100% { transform: translateX(-50%) translateY(0) scale(1); }
+  50% { transform: translateX(-50%) translateY(-5px) scale(1.006); }
+}
+
+@keyframes visuals-entity-jitter {
+  0% { transform: translateX(-50%) translate(0, 0); }
+  50% { transform: translateX(-50%) translate(-4px, 2px); }
+  100% { transform: translateX(-50%) translate(3px, -3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feed-visual .visuals-entity,
+  .visuals-entity.is-alert,
+  .visuals-eyes span,
+  .visuals-camera.is-switching .visuals-camera-bg {
+    animation: none;
+  }
+}

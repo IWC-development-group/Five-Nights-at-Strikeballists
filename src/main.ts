@@ -11,6 +11,7 @@
 
 import { BrowserAudioEngine, GameCore } from './core';
 import { mountUi } from './ui';
+import { mountVisuals } from './visuals';
 
 const audio = new BrowserAudioEngine();
 const core = new GameCore({ audio });
@@ -22,15 +23,9 @@ if (!app) throw new Error('Не найден #app в index.html');
 // в который затем сможет встроиться VISUALS.
 mountUi(app, core, audio);
 
-// ---------------------------------------------------------------------------
-//  VISUALS — точка подключения (раскомментировать после слияния feat/visuals):
-//
-//  import { mountVisuals } from './visuals';
-//  mountVisuals(app, core);
-//
-//  Контракт: #stage внутри game-screen — офис и двери,
-//  .feed-visual внутри планшета — фид выбранной камеры.
-// ---------------------------------------------------------------------------
+// VISUALS монтируется после GUI: он находит #stage (офис) и .feed-visual
+// (фид камеры), созданные mountUi. Контракт: только getSnapshot().
+mountVisuals(app, core);
 
 if (import.meta.env.DEV) {
   // Отладочная ручка для автотестов/консоли; в прод-сборку не попадает.
