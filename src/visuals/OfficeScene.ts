@@ -7,7 +7,7 @@
  * при скримере. Никакой игровой логики здесь нет — только `getSnapshot()`.
  */
 
-import { Application, Assets, Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { Application, Assets, Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
 import type { AnimatronicId, DoorSide, GameCoreApi, GameSnapshot } from '../types/game';
 import { DOOR_IMAGE, HALL_IMAGE, OFFICE_IMAGE, assetUrl } from './assets';
 
@@ -42,6 +42,19 @@ async function loadTexture(path: string): Promise<Texture | null> {
   }
 }
 
+/**
+ * Кроп текстуры по принципу CSS object-fit: cover под размер проёма.
+ * Без масок Pixi — маска в v8 на общих спрайтах вела себя нестабильно.
+ */
+function coverTexture(base: Texture, width: number, height: number): Texture {
+  const scale = Math.max(width / base.width, height / base.height);
+  const cropW = Math.min(base.width, Math.max(1, Math.round(width / scale)));
+  const cropH = Math.min(base.height, Math.max(1, Math.round(height / scale)));
+  const x = Math.round((base.width - cropW) / 2);
+  const y = Math.round((base.height - cropH) / 2);
+  return new Texture({ source: base.source, frame: new Rectangle(x, y, cropW, cropH) });
+}
+
 export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): OfficeSceneHandle {
   const definitions = core.getAnimatronics();
 
@@ -67,6 +80,18 @@ export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): Office
   const lamps: Record<DoorSide, Graphics> = { left: new Graphics(), right: new Graphics() };
   const entities = new Container();
   const sprites = new Map<AnimatronicId, Sprite>();
+  const hallBase: Partial<Record<DoorSide, Texture>> = {};
+  const shutterBase: Partial<Record<DoorSide, Texture>> = {};
+
+  /** Подгоняет спрайт под прямоугольник проёма с сохранением пропорций (cover). */
+  function fitCover(sprite: Sprite, base: Texture, width: number, height: number): void {
+    if (base.width <= 0 || base.height <= 0) return;
+    const next = coverTexture(base, width, height);
+    const previous = sprite.texture;
+    sprite.texture = next;
+    if (previous && previous !== base) previous.destroy(false);
+    sprite.setSize(width, height);
+  }
 
   const closedAmount: Record<DoorSide, number> = { left: 0, right: 0 };
   const lightAmount: Record<DoorSide, number> = { left: 0, right: 0 };
@@ -113,50 +138,59 @@ export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): Office
       shade.clear().rect(0, 0, w, h).fill({ color: 0x05080c, alpha: 0.26 });
     }
 
-    const doorW = clamp(w * 0.15, 150, 330);
-    const doorH = clamp(h * 0.62, 300, 700);
-    const doorY = h * 0.24;
-    doors.left = { x: w * 0.014, y: doorY, w: doorW, h: doorH };
-    doors.right = { x: w - doorW - w * 0.014, y: doorY, w: doorW, h: doorH };
+    // Проёмы держим в верхней части боковых стен: нижние углы экрана заняты
+    // кнопками дверей/света и панелью питания HUD, перекрывать их нельзя.
+    const doorW = clamp(w * 0.125, 118, 250);
+    const doorH = clamp(h * 0.52, 300, 560);
+    const doorY = Math.max(h * 0.09, 48);
+    doors.left = { x: w * 0.012, y: doorY, w: doorW, h: doorH };
+    doors.right = { x: w - doorW - w * 0.012, y: doorY, w: doorW, h: doorH };
 
     for (const side of ['left', 'right'] as const) {
       const rect = doors[side];
 
+      // Коридор и полотно двери — кроп фото (cover), без масок и растяжения.
       const hall = halls[side];
-      if (hall) {
-        hall.position.set(rect.x, rect.y);
-        hall.width = rect.w;
-        hall.height = rect.h;
+      const hallSource = hallBase[side];
+      if (hall && hallSource) {
+        fitCover(hall, hallSource, rect.w, rect.h);
+        hall.position.set(rect.x + rect.w / 2, rect.y + rect.h / 2);
       }
 
       const shutter = shutters[side];
-      if (shutter) {
-        shutter.position.set(rect.x, rect.y);
-        shutter.width = rect.w;
-        shutter.height = rect.h;
+      const shutterSource = shutterBase[side];
+      if (shutter && shutterSource) {
+        fitCover(shutter, shutterSource, rect.w, rect.h);
+        shutter.x = rect.x + rect.w / 2;
       }
 
-      // Тёплый свет из проёма и косой луч на пол.
+      // Тёплый свет в проёме и мягкое пятно на полу у порога (без резких полигонов).
       const beam = beams[side];
       beam.clear();
-      beam.rect(rect.x, rect.y, rect.w, rect.h).fill({ color: 0xffd9a8, alpha: 0.16 });
+      beam.rect(rect.x, rect.y, rect.w, rect.h).fill({ color: 0xffd9a8, alpha: 0.1 });
       const inner = side === 'left' ? rect.x + rect.w : rect.x;
-      const outward = side === 'left' ? Math.min(w, inner + w * 0.34) : Math.max(0, inner - w * 0.34);
-      beam.poly([inner, rect.y + rect.h, inner, rect.y + rect.h * 0.55, outward, h, inner, h]).fill({
-        color: 0xffcf92,
-        alpha: 0.07,
-      });
+      const glowX = side === 'left' ? inner + rect.w * 0.5 : inner - rect.w * 0.5;
+      const glowY = rect.y + rect.h * 0.93;
+      for (let ring = 12; ring >= 1; ring -= 1) {
+        beam
+          .ellipse(glowX, glowY, rect.w * (0.35 + ring * 0.14), rect.h * (0.03 + ring * 0.012))
+          .fill({ color: 0xffcf92, alpha: 0.012 });
+      }
       beam.alpha = 0;
 
-      // Рама проёма.
+      // Рама проёма — только полосы по периметру, проём остаётся прозрачным.
       const frame = frames[side];
+      const edge = 8;
       frame.clear();
-      frame.rect(rect.x - 8, rect.y - 8, rect.w + 16, rect.h + 16).fill(0x10151a);
+      frame.rect(rect.x - edge, rect.y - edge, rect.w + edge * 2, edge).fill(0x0e1318);
+      frame.rect(rect.x - edge, rect.y + rect.h, rect.w + edge * 2, edge).fill(0x0e1318);
+      frame.rect(rect.x - edge, rect.y, edge, rect.h).fill(0x0e1318);
+      frame.rect(rect.x + rect.w, rect.y, edge, rect.h).fill(0x0e1318);
       frame.rect(rect.x, rect.y, rect.w, rect.h).stroke({ width: 2, color: 0x3a444d, alpha: 0.8 });
-      frame.rect(rect.x + 6, rect.y + 6, rect.w - 12, rect.h - 12).stroke({
+      frame.rect(rect.x + 5, rect.y + 5, rect.w - 10, rect.h - 10).stroke({
         width: 1,
         color: 0x59666f,
-        alpha: 0.35,
+        alpha: 0.3,
       });
 
       // Индикатор двери рядом с проёмом.
@@ -173,7 +207,7 @@ export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): Office
       const texture = sprite.texture;
       if (!texture || texture.height === 0) continue;
       let scale = entityHeight / texture.height;
-      if (texture.width * scale > doorW * 1.2) scale = (doorW * 1.2) / texture.width;
+      if (texture.width * scale > doorW * 2) scale = (doorW * 2) / texture.width;
       sprite.scale.set(scale);
     }
   }
@@ -231,10 +265,14 @@ export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): Office
     for (const side of ['left', 'right'] as const) {
       if (hallTexture) {
         const hall = new Sprite(hallTexture);
+        hall.anchor.set(0.5, 0.5);
         hall.tint = 0x232a30;
         halls[side] = hall;
+        hallBase[side] = hallTexture;
         shake.addChild(hall);
       }
+      // Свет и пятно от порога живут под спрайтами, чтобы не «резать» персонажей.
+      shake.addChild(beams[side]);
     }
 
     shake.addChild(entities);
@@ -258,12 +296,12 @@ export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): Office
     if (disposed) return;
 
     for (const side of ['left', 'right'] as const) {
-      shake.addChild(beams[side]);
-
       if (doorTexture) {
         const shutter = new Sprite(doorTexture);
+        shutter.anchor.set(0.5, 0);
         shutter.tint = 0x8b949c;
         shutters[side] = shutter;
+        shutterBase[side] = doorTexture;
         shake.addChild(shutter);
       }
 
@@ -290,7 +328,7 @@ export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): Office
       const shutter = shutters[side];
       if (shutter) {
         const rect = doors[side];
-        shutter.y = rect.y - rect.h * (1 - closedAmount[side]);
+        shutter.y = rect.y - shutter.height * (1 - closedAmount[side]);
         shutter.visible = closedAmount[side] > 0.001;
       }
 
