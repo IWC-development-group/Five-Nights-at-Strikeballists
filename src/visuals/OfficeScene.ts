@@ -171,10 +171,10 @@ export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): Office
       const inner = side === 'left' ? rect.x + rect.w : rect.x;
       const glowX = side === 'left' ? inner + rect.w * 0.5 : inner - rect.w * 0.5;
       const glowY = rect.y + rect.h * 0.93;
-      for (let ring = 3; ring >= 1; ring -= 1) {
+      for (let ring = 12; ring >= 1; ring -= 1) {
         beam
-          .ellipse(glowX, glowY, rect.w * (0.45 + ring * 0.5), rect.h * (0.05 + ring * 0.045))
-          .fill({ color: 0xffcf92, alpha: 0.045 });
+          .ellipse(glowX, glowY, rect.w * (0.35 + ring * 0.14), rect.h * (0.03 + ring * 0.012))
+          .fill({ color: 0xffcf92, alpha: 0.012 });
       }
       beam.alpha = 0;
 
