@@ -421,8 +421,9 @@ export class GameCore implements GameCoreApi {
     if (key !== this.currentAmbient) {
       this.currentAmbient = key;
       this.bus.emit('ambient:change', { key });
+      // Stop previous camera ambient before starting a new one to avoid overlap.
+      this.audio.stopCategory('ambient', 300);
       if (key) this.audio.play(key, { loop: true, fadeInMs: 300 });
-      else this.audio.stopCategory('ambient', 300);
     }
 
     const jeffOnStage =

@@ -1,15 +1,4 @@
-/**
- * Звуковой движок на нативном Web Audio API.
- *
- * Почему не @pixi/sound: нам нужен полный контроль над фейдами и, главное,
- * устойчивость к отсутствующим файлам (ассеты догенерирует VISUALS — игра
- * не должна падать, если какого-то .mp3 ещё нет).
- *
- * Политика браузеров: AudioContext создаётся и резюмируется ТОЛЬКО после
- * явного клика пользователя (кнопка «START NIGHT» → audio.unlock()).
- */
-
-import type { AudioEngine, SoundCategory, SoundDefinition, SoundKey } from '../types/game';
+﻿import type { AudioEngine, SoundCategory, SoundDefinition, SoundKey } from '../types/game';
 import { SOUND_BY_KEY } from './config';
 
 interface ActiveSound {
@@ -106,6 +95,16 @@ export class BrowserAudioEngine implements AudioEngine {
     const buffer = await this.loadWithFallbacks(def);
     if (!buffer || !this.ctx || !this.master) return;
 
+    // Ambient loops must be exclusive: switching cameras should never stack them.
+    if (def.category === 'ambient') {
+      for (const [activeKey, sound] of [...this.active]) {
+        if (activeKey !== key && sound.category === 'ambient') {
+          this.active.delete(activeKey);
+          this.fadeOutAndStop(sound, 250);
+        }
+      }
+    }
+
     this.stop(key, 0);
 
     const gain = this.ctx.createGain();
@@ -142,7 +141,7 @@ export class BrowserAudioEngine implements AudioEngine {
       sound.gain.gain.linearRampToValueAtTime(0, end);
       sound.source.stop(end + 0.01);
     } catch {
-      /* источник мог уже остановиться */
+      /* источник уже мог остановиться */
     }
   }
 
@@ -168,14 +167,14 @@ export class BrowserAudioEngine implements AudioEngine {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.arrayBuffer();
         if (!this.ctx) return null;
-        // decodeAudioData «съедает» ArrayBuffer — передаём копию.
+        // decodeAudioData может мутировать ArrayBuffer — передаём копию.
         const buffer = await this.ctx.decodeAudioData(data.slice(0));
         this.buffers.set(file, buffer);
         return buffer;
       } catch {
         if (!this.warned.has(file)) {
           this.warned.add(file);
-          console.warn(`[audio] Не найден или не декодирован файл: ${file}`);
+          console.warn(`[audio] Не удалось загрузить звук: ${file}`);
         }
         this.buffers.set(file, null);
         return null;
