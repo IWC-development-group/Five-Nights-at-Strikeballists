@@ -1,4 +1,12 @@
-﻿import type { AudioEngine, SoundCategory, SoundDefinition, SoundKey } from '../types/game';
+﻿/**
+ * Browser audio engine on Web Audio API.
+ *
+ * Does not depend on PixiJS: core plays sound and emits "sound" only for
+ * visual effects. Missing .mp3 files are ignored so the game stays playable
+ * with a partial asset set.
+ */
+
+import type { AudioEngine, SoundCategory, SoundDefinition, SoundKey } from '../types/game';
 import { SOUND_BY_KEY } from './config';
 
 interface ActiveSound {
@@ -92,7 +100,9 @@ export class BrowserAudioEngine implements AudioEngine {
     def: SoundDefinition,
     options: { volume?: number; loop?: boolean; fadeInMs?: number },
   ): Promise<void> {
-    const buffer = await this.loadWithFallbacks(def);
+    const buffer =
+      (await this.loadWithFallbacks(def)) ??
+      (def.category === 'screamer' ? this.createSyntheticScreamer() : null);
     if (!buffer || !this.ctx || !this.master) return;
 
     // Ambient loops must be exclusive: switching cameras should never stack them.
@@ -141,7 +151,7 @@ export class BrowserAudioEngine implements AudioEngine {
       sound.gain.gain.linearRampToValueAtTime(0, end);
       sound.source.stop(end + 0.01);
     } catch {
-      /* источник уже мог остановиться */
+      /* source may already be stopped */
     }
   }
 
@@ -167,14 +177,14 @@ export class BrowserAudioEngine implements AudioEngine {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.arrayBuffer();
         if (!this.ctx) return null;
-        // decodeAudioData может мутировать ArrayBuffer — передаём копию.
+        // decodeAudioData may detach ArrayBuffer in some implementations.
         const buffer = await this.ctx.decodeAudioData(data.slice(0));
         this.buffers.set(file, buffer);
         return buffer;
       } catch {
         if (!this.warned.has(file)) {
           this.warned.add(file);
-          console.warn(`[audio] Не удалось загрузить звук: ${file}`);
+          console.warn(`[audio] Failed to load sound: ${file}`);
         }
         this.buffers.set(file, null);
         return null;
@@ -185,6 +195,25 @@ export class BrowserAudioEngine implements AudioEngine {
 
     this.loading.set(file, promise);
     return promise;
+  }
+
+  /** Fallback jumpscare cue when no screamer asset is available. */
+  private createSyntheticScreamer(): AudioBuffer | null {
+    if (!this.ctx) return null;
+    const duration = 1.2;
+    const sampleRate = this.ctx.sampleRate;
+    const length = Math.floor(duration * sampleRate);
+    const buffer = this.ctx.createBuffer(1, length, sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      const t = i / sampleRate;
+      const env = Math.max(0, 1 - t / duration);
+      const noise = (Math.random() * 2 - 1) * 0.55;
+      const tone = Math.sin(2 * Math.PI * (140 + t * 220) * t) * 0.35;
+      const screech = Math.sin(2 * Math.PI * (900 - t * 500) * t) * 0.2;
+      data[i] = (noise + tone + screech) * env;
+    }
+    return buffer;
   }
 
   private baseUrl(): string {
