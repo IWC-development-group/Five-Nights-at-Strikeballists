@@ -54,6 +54,16 @@ export interface CameraInfo {
   code: string;
   name: string;
   description?: string;
+  /** Позиция комнаты на карте полигона в координатах 0..100 (из контракта ядра). */
+  mapX?: number;
+  mapY?: number;
+  /** Соседние камеры — из них строится граф проходов. */
+  connections?: readonly string[];
+}
+
+export interface TabletDoorState {
+  closed: boolean;
+  lightOn: boolean;
 }
 
 export interface TabletProps {
@@ -64,6 +74,8 @@ export interface TabletProps {
   occupied: readonly string[];
   nightLabel: string;
   timeLabel: string;
+  /** Состояние дверей офиса для индикаторов на карте. */
+  doors?: { left: TabletDoorState; right: TabletDoorState };
 }
 
 export interface TabletHandlers {
