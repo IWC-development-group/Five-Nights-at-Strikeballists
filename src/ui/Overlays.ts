@@ -57,6 +57,41 @@ export function createIntroOverlay(nightLabel: string): OverlayView {
   ]);
 }
 
+/**
+ * Полноэкранное видео события «случка кроликов». Видео зациклено и играет,
+ * пока ядро не завершит событие; слой перекрывает весь интерфейс, поэтому
+ * игрок физически не может нажимать двери/планшет.
+ */
+export function createRabbitOverlay(videoUrl: string): OverlayView {
+  const video = el('video', {
+    class: 'rabbit-video',
+    attrs: { src: videoUrl, playsinline: '', loop: '', preload: 'auto' },
+  });
+  video.loop = true;
+  video.playsInline = true;
+
+  const start = (): void => {
+    video.muted = false;
+    void video.play().catch(() => {
+      // Политика автоплея может запретить звук — тогда играем без него.
+      video.muted = true;
+      void video.play().catch(() => {});
+    });
+  };
+
+  if (video.readyState >= 2) start();
+  else video.addEventListener('loadeddata', start, { once: true });
+
+  return el('div', { class: 'rabbit-overlay', attrs: { role: 'alert', 'aria-label': 'Случка кроликов' } }, [
+    video,
+    el('div', { class: 'rabbit-scanlines' }),
+    el('div', { class: 'rabbit-caption' }, [
+      el('span', { class: 'rabbit-caption-kicker', text: '// АВАРИЙНЫЙ СИГНАЛ //' }),
+      el('strong', { text: 'СЛУЧКА КРОЛИКОВ' }),
+    ]),
+  ]);
+}
+
 export interface PauseHandlers {
   onResume: () => void;
   onRestart: () => void;

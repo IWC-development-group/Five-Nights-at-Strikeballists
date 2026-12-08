@@ -13,6 +13,7 @@ import {
   createIntroOverlay,
   createJumpscareOverlay,
   createPauseOverlay,
+  createRabbitOverlay,
   createResultOverlay,
   type OverlayView,
 } from './Overlays';
@@ -27,6 +28,24 @@ interface ProgressState {
   unlocked: NightNumber[];
   completed: NightNumber[];
 }
+
+/**
+ * Необязательное поле новой механики. Контракт добавляет его в GameSnapshot
+ * (CORE_LOGIC); GUI читает защитно, чтобы ветки можно было вести параллельно.
+ */
+interface PollockSnapshotView {
+  count: number;
+  camera: string | null;
+  x?: number;
+  y?: number;
+  expiresInMs?: number | null;
+  rabbitEventActive: boolean;
+  rabbitEventRemainingMs?: number;
+}
+
+type ExtendedSnapshot = GameSnapshot & {
+  pollock?: PollockSnapshotView;
+};
 
 const STORAGE_KEY = 'fnas.progress.v1';
 const ALL_NIGHTS: readonly NightNumber[] = [1, 2, 3, 4, 5, 6];
@@ -87,6 +106,9 @@ export function mountUi(root: HTMLElement, core: GameCoreApi, audio?: AudioEngin
   let jumpscareNode: OverlayView | null = null;
   let resultNode: OverlayView | null = null;
   let pauseNode: OverlayView | null = null;
+  let rabbitNode: OverlayView | null = null;
+  let rabbitActive = false;
+  let lastFilletCount = 0;
 
   let disposed = false;
 
@@ -181,6 +203,23 @@ export function mountUi(root: HTMLElement, core: GameCoreApi, audio?: AudioEngin
     jumpscareNode = clearOverlay(jumpscareNode);
     resultNode = clearOverlay(resultNode);
     pauseNode = clearOverlay(pauseNode);
+    syncRabbit(false);
+  }
+
+  /** Показывает/убирает полноэкранное видео «случки кроликов» по состоянию ядра. */
+  function syncRabbit(active: boolean): void {
+    rabbitActive = active;
+
+    if (active && !rabbitNode) {
+      rabbitNode = createRabbitOverlay(assetUrl('assets/videos/rabbit_mating.mp4'));
+      overlayHost.appendChild(rabbitNode);
+      return;
+    }
+
+    if (!active && rabbitNode) {
+      rabbitNode.querySelector('video')?.pause();
+      rabbitNode = clearOverlay(rabbitNode);
+    }
   }
 
   function clearIntro(): void {
@@ -376,8 +415,17 @@ export function mountUi(root: HTMLElement, core: GameCoreApi, audio?: AudioEngin
 
     if (!inGame) {
       toggleClass(tablet.root, 'hidden', true);
+      syncRabbit(false);
       return;
     }
+
+    const extended = snapshot as ExtendedSnapshot;
+    const filletCount = Math.max(0, Math.floor(extended.pollock?.count ?? 0));
+    syncRabbit(snapshot.phase === 'playing' && Boolean(extended.pollock?.rabbitEventActive));
+    if (lastFilletCount > 0 && filletCount === 0) {
+      hud.showMessage('Филе испортилось — запас пуст. Осторожно: кролики.', 'warn');
+    }
+    lastFilletCount = filletCount;
 
     hud.update({
       nightLabel: snapshot.night === 6 ? 'Custom' : `Night ${snapshot.night}`,
@@ -395,6 +443,7 @@ export function mountUi(root: HTMLElement, core: GameCoreApi, audio?: AudioEngin
       },
       monitorUp: snapshot.tabletUp,
       blackout: snapshot.power.blackout,
+      filletCount,
     });
 
     renderTablet(snapshot);
@@ -493,6 +542,11 @@ export function mountUi(root: HTMLElement, core: GameCoreApi, audio?: AudioEngin
 
   function onKeyDown(event: KeyboardEvent): void {
     if (event.repeat) return;
+    // Во время «случки кроликов» ввод полностью заблокирован.
+    if (rabbitActive) {
+      event.preventDefault();
+      return;
+    }
     const key = event.key.toLowerCase();
     const snapshot = core.getSnapshot();
 

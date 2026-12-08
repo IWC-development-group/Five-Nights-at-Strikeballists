@@ -21,6 +21,14 @@ function rgbOf(color: number): string {
   return `${(color >> 16) & 0xff}, ${(color >> 8) & 0xff}, ${color & 0xff}`;
 }
 
+/** Необязательная часть контракта: филе на камерах (добавляет CORE_LOGIC). */
+interface PollockSnapshotView {
+  camera: string | null;
+  x?: number;
+  y?: number;
+  rabbitEventActive?: boolean;
+}
+
 export interface CameraViewHandle {
   render(snapshot: GameSnapshot): void;
   dispose(): void;
@@ -46,6 +54,10 @@ export function createCameraView(host: HTMLElement, core: GameCoreApi): CameraVi
   const entities = document.createElement('div');
   entities.className = 'visuals-camera-entities';
 
+  // Кликабельное «филе минтая» поверх картинки камеры.
+  const fillets = document.createElement('div');
+  fillets.className = 'visuals-fillets';
+
   const offline = document.createElement('div');
   offline.className = 'visuals-camera-offline';
   const offlineTitle = document.createElement('span');
@@ -54,7 +66,7 @@ export function createCameraView(host: HTMLElement, core: GameCoreApi): CameraVi
   offlineSub.textContent = '// SIGNAL LOST //';
   offline.append(offlineTitle, offlineSub);
 
-  root.append(background, entities, offline);
+  root.append(background, entities, fillets, offline);
   host.prepend(root);
 
   // Прогреваем кэш браузера, чтобы переключение камер было мгновенным.
@@ -65,6 +77,7 @@ export function createCameraView(host: HTMLElement, core: GameCoreApi): CameraVi
 
   let lastCamera: CameraId | null = null;
   let lastSignature = '';
+  let lastFilletSignature = '';
   let lastBlackout: boolean | null = null;
   let lastJammed: boolean | null = null;
   let switchTimer = 0;
@@ -117,6 +130,46 @@ export function createCameraView(host: HTMLElement, core: GameCoreApi): CameraVi
     });
   }
 
+  function collectFillet(camera: CameraId): void {
+    const api = core as unknown as { collectPollock?: (cameraId: CameraId) => void };
+    if (typeof api.collectPollock !== 'function') return;
+    api.collectPollock(camera);
+  }
+
+  function syncFillets(snapshot: GameSnapshot): void {
+    const pollock = (snapshot as GameSnapshot & { pollock?: PollockSnapshotView }).pollock;
+    const visible = Boolean(pollock && pollock.camera === snapshot.activeCamera && !pollock.rabbitEventActive);
+    const x = Math.min(94, Math.max(6, pollock?.x ?? 50));
+    const y = Math.min(90, Math.max(10, pollock?.y ?? 62));
+    const signature = `${snapshot.activeCamera}|${visible ? `1:${Math.round(x)}:${Math.round(y)}` : '0'}`;
+    if (signature === lastFilletSignature) return;
+    lastFilletSignature = signature;
+    fillets.replaceChildren();
+
+    if (!visible) return;
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'visuals-fillet';
+    button.dataset.filletCamera = snapshot.activeCamera;
+    button.style.left = `${x}%`;
+    button.style.top = `${y}%`;
+    button.title = 'Собрать филе минтая';
+
+    const image = document.createElement('img');
+    image.src = assetUrl('assets/images/pollock_block.png');
+    image.alt = 'Филе минтая';
+    image.draggable = false;
+
+    button.appendChild(image);
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      collectFillet(snapshot.activeCamera);
+    });
+    fillets.appendChild(button);
+  }
+
   function render(snapshot: GameSnapshot): void {
     if (disposed) return;
 
@@ -142,6 +195,7 @@ export function createCameraView(host: HTMLElement, core: GameCoreApi): CameraVi
     }
 
     syncEntities(snapshot);
+    syncFillets(snapshot);
 
     if (snapshot.power.blackout !== lastBlackout) {
       lastBlackout = snapshot.power.blackout;
@@ -160,6 +214,7 @@ export function createCameraView(host: HTMLElement, core: GameCoreApi): CameraVi
     if (switchTimer) window.clearTimeout(switchTimer);
     root.remove();
     entities.replaceChildren();
+    fillets.replaceChildren();
   }
 
   return { render, dispose };

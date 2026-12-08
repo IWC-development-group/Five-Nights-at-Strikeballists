@@ -1,4 +1,4 @@
-import { clamp, el, toggleClass } from './dom';
+import { assetUrl, clamp, el, toggleClass } from './dom';
 import type { HudHandlers, HudProps, MessageKind, UiDoorSide } from './types';
 
 export interface HudView {
@@ -65,6 +65,27 @@ export function createHud(handlers: HudHandlers): HudView {
 
   const message = el('div', { class: 'hud-message', attrs: { role: 'status', 'aria-live': 'polite' } });
 
+  // Филе минтая: собранный запас. При нуле появляется риск «случки кроликов»,
+  // поэтому панель мигает красным, когда запас пуст.
+  const filletValue = el('span', { class: 'fillet-count', text: '0' });
+  const filletPanel = el(
+    'div',
+    {
+      class: 'hud-fillet is-empty',
+      title: 'Филе минтая: собирайте кликом по камерам. Если запас опустеет — может начаться случка кроликов.',
+    },
+    [
+      el('img', {
+        class: 'fillet-icon',
+        attrs: { src: assetUrl('assets/images/pollock_block.png'), alt: '', draggable: 'false' },
+      }),
+      el('div', { class: 'fillet-meta' }, [
+        el('span', { class: 'label', text: 'Филе' }),
+        filletValue,
+      ]),
+    ],
+  );
+
   const leftColumn = el('div', { class: 'door-controls is-left' }, [left.door.root, left.light.root]);
   const rightColumn = el('div', { class: 'door-controls is-right' }, [right.door.root, right.light.root]);
 
@@ -78,6 +99,7 @@ export function createHud(handlers: HudHandlers): HudView {
       el('div', { class: 'hud-rec' }, [el('span', { class: 'dot' }), el('span', { text: 'REC' })]),
     ]),
     powerPanel,
+    filletPanel,
     leftColumn,
     rightColumn,
     monitorButton,
@@ -127,6 +149,11 @@ export function createHud(handlers: HudHandlers): HudView {
       toggleClass(monitorButton, 'is-up', props.monitorUp);
       monitorButton.textContent = props.monitorUp ? 'Опустить планшет' : 'Поднять планшет';
       monitorButton.disabled = props.blackout;
+
+      const fillet = Math.max(0, Math.floor(props.filletCount));
+      filletValue.textContent = String(fillet);
+      toggleClass(filletPanel, 'is-empty', fillet <= 0);
+
       clockMeta.textContent = props.blackout ? 'Power failure' : 'Shift in progress';
     },
     showMessage(text: string, kind: MessageKind = 'info') {

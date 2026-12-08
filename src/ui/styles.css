@@ -598,6 +598,59 @@ button {
   animation: rec-blink 1.2s steps(2) infinite;
 }
 
+/* Филе минтая — счётчик собранного запаса. -------------------------------- */
+
+.hud-fillet {
+  position: absolute;
+  top: clamp(62px, 7.6vw, 92px);
+  right: clamp(10px, 1.6vw, 22px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px 6px 7px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(10, 13, 18, 0.9), rgba(5, 6, 9, 0.92));
+  border: 1px solid var(--line);
+  pointer-events: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.hud-fillet .fillet-icon {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  filter: drop-shadow(0 0 8px rgba(96, 224, 200, 0.45));
+}
+
+.hud-fillet .fillet-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.05;
+}
+
+.hud-fillet .label {
+  color: var(--dim);
+  font-size: 9px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.hud-fillet .fillet-count {
+  color: var(--text-bright);
+  font-size: 1.5em;
+  font-weight: 700;
+}
+
+.hud-fillet.is-empty {
+  border-color: rgba(216, 31, 42, 0.55);
+  animation: fillet-empty-pulse 1.7s ease-in-out infinite;
+}
+
+@keyframes fillet-empty-pulse {
+  0%, 100% { box-shadow: 0 0 0 rgba(216, 31, 42, 0); }
+  50% { box-shadow: 0 0 18px rgba(216, 31, 42, 0.45); }
+}
+
 /* Power / usage ---------------------------------------------------------- */
 
 .power-panel {
@@ -1449,6 +1502,65 @@ button {
   18% { opacity: 0.15; }
   34% { opacity: 0.6; }
   100% { opacity: 0; }
+}
+
+/* «Случка кроликов»: полноэкранное видео, блокирующее ввод. --------------- */
+
+.rabbit-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 210;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  overflow: hidden;
+  animation: overlay-in 160ms ease-out;
+}
+
+.rabbit-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.rabbit-scanlines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.32) 0 2px, transparent 2px 4px);
+  mix-blend-mode: multiply;
+  opacity: 0.6;
+}
+
+.rabbit-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 6vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  pointer-events: none;
+  color: #ff5a4a;
+  text-shadow: 0 0 24px rgba(255, 40, 30, 0.8);
+}
+
+.rabbit-caption strong {
+  font-size: clamp(22px, 3.4vw, 44px);
+  letter-spacing: 0.2em;
+}
+
+.rabbit-caption-kicker {
+  color: #c8d0d8;
+  font-size: 10px;
+  letter-spacing: 0.4em;
+  text-transform: uppercase;
 }
 
 .result-card {

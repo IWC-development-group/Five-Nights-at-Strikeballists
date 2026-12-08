@@ -39,6 +39,8 @@ export interface HudProps {
   right: DoorUiState;
   monitorUp: boolean;
   blackout: boolean;
+  /** Сколько «филе минтая» собрано (0 — скоро возможна случка кроликов). */
+  filletCount: number;
 }
 
 export interface HudHandlers {
