@@ -1801,6 +1801,20 @@ button {
     width: 160px;
     padding: 9px 10px;
   }
+
+  .hud-fillet {
+    top: 54px;
+    padding: 4px 8px 4px 5px;
+  }
+
+  .hud-fillet .fillet-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .hud-fillet .fillet-count {
+    font-size: 1.2em;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
