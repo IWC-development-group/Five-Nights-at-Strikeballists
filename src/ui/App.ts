@@ -314,10 +314,13 @@ export function mountUi(root: HTMLElement, core: GameCoreApi, audio?: AudioEngin
       code: item.label,
       name: item.name,
       description: item.description,
+      mapX: item.map.x,
+      mapY: item.map.y,
+      connections: item.connections,
     }));
-    const occupied = snapshot.animatronics
-      .filter((animatronic) => animatronic.camera === snapshot.activeCamera)
-      .map((animatronic) => animatronic.id);
+    const occupied = snapshot.animatronics.flatMap((animatronic) =>
+      animatronic.camera === snapshot.activeCamera && animatronic.camera ? [animatronic.camera] : [],
+    );
 
     tablet.update({
       cameras: camera,
@@ -327,6 +330,10 @@ export function mountUi(root: HTMLElement, core: GameCoreApi, audio?: AudioEngin
       occupied,
       nightLabel: snapshot.night === 6 ? 'Custom' : `Night ${snapshot.night}`,
       timeLabel: snapshot.clockLabel,
+      doors: {
+        left: { closed: snapshot.doors.left.closed, lightOn: snapshot.doors.left.lightOn },
+        right: { closed: snapshot.doors.right.closed, lightOn: snapshot.doors.right.lightOn },
+      },
     });
 
     const definition = cameraById.get(snapshot.activeCamera);
