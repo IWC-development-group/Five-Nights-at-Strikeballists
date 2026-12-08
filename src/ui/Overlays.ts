@@ -6,8 +6,11 @@ export type OverlayView = HTMLElement;
 /** Full-screen jumpscare. The portrait must already be a resolved URL. */
 export function createJumpscareOverlay(portraitUrl: string): OverlayView {
   const image = el('img', { attrs: { src: portraitUrl, alt: '' } });
+  // Отдельный слой для тряски: scale-анимация на самой картинке не должна
+  // перебивать shake (две анимации одного transform конфликтуют).
+  const frame = el('div', { class: 'jumpscare-frame' }, [image]);
   return el('div', { class: 'jumpscare-overlay', attrs: { role: 'alert' } }, [
-    image,
+    frame,
     el('div', { class: 'jumpscare-flash' }),
   ]);
 }

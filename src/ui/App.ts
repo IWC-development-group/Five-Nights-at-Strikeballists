@@ -318,9 +318,17 @@ export function mountUi(root: HTMLElement, core: GameCoreApi, audio?: AudioEngin
       mapY: item.map.y,
       connections: item.connections,
     }));
-    const occupied = snapshot.animatronics.flatMap((animatronic) =>
-      animatronic.camera === snapshot.activeCamera && animatronic.camera ? [animatronic.camera] : [],
-    );
+    // На карте показываем не всех, иначе планшет становится читом: только тех,
+    // кто уже подходит к двери офиса. Обычное «гуляние» по камерам остаётся
+    // скрытым, а угроза у двери подсвечивает и комнату, и ребро к офису.
+    const occupied = snapshot.animatronics.flatMap((animatronic) => {
+      if (!animatronic.camera) return [];
+      const threatening =
+        animatronic.activity === 'approaching' ||
+        animatronic.activity === 'atDoor' ||
+        animatronic.activity === 'attacking';
+      return threatening ? [animatronic.camera] : [];
+    });
 
     tablet.update({
       cameras: camera,

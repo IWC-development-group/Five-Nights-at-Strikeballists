@@ -8,7 +8,7 @@
  */
 
 import type { AnimatronicDefinition, CameraDefinition, CameraId, GameCoreApi, GameSnapshot } from '../types/game';
-import { ROOM_IMAGES, assetUrl } from './assets';
+import { CAMERA_IMAGES, ROOM_IMAGES, assetUrl, backgroundFor } from './assets';
 
 function spread(count: number): number[] {
   if (count <= 1) return [50];
@@ -58,7 +58,7 @@ export function createCameraView(host: HTMLElement, core: GameCoreApi): CameraVi
   host.prepend(root);
 
   // Прогреваем кэш браузера, чтобы переключение камер было мгновенным.
-  for (const path of Object.values(ROOM_IMAGES)) {
+  for (const path of [...Object.values(ROOM_IMAGES), ...Object.values(CAMERA_IMAGES)]) {
     const image = new Image();
     image.src = assetUrl(path);
   }
@@ -129,7 +129,7 @@ export function createCameraView(host: HTMLElement, core: GameCoreApi): CameraVi
 
     if (lastCamera !== snapshot.activeCamera) {
       lastCamera = snapshot.activeCamera;
-      background.src = assetUrl(ROOM_IMAGES[camera.location]);
+      background.src = assetUrl(backgroundFor(camera.id, camera.location));
       root.classList.remove('is-switching');
       // Перезапуск CSS-анимации «переключения канала».
       void root.offsetWidth;

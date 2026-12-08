@@ -7,7 +7,7 @@
  * при скримере. Никакой игровой логики здесь нет — только `getSnapshot()`.
  */
 
-import { Application, Assets, Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
+import { Application, Assets, Container, Graphics, MeshPlane, Rectangle, Sprite, Texture } from 'pixi.js';
 import type { AnimatronicId, DoorSide, GameCoreApi, GameSnapshot } from '../types/game';
 import { DOOR_IMAGE, HALL_IMAGE, OFFICE_IMAGE, assetUrl } from './assets';
 
@@ -70,7 +70,9 @@ export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): Office
   let screenW = 0;
   let screenH = 0;
 
-  let backdrop: Sprite | null = null;
+  let backdrop: MeshPlane | null = null;
+  let backdropBasePos: Float32Array | null = null;
+  let backdropBaseUV: Float32Array | null = null;
   let fallback: Graphics | null = null;
   let shade: Graphics | null = null;
   const halls: Partial<Record<DoorSide, Sprite>> = {};
@@ -128,8 +130,7 @@ export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): Office
 
     if (backdrop && backdrop.texture.width > 0) {
       const cover = Math.max(w / backdrop.texture.width, h / backdrop.texture.height) * 1.22;
-      backdrop.width = backdrop.texture.width * cover;
-      backdrop.height = backdrop.texture.height * cover;
+      backdrop.scale.set(cover);
     }
     if (fallback) {
       fallback.clear().rect(0, 0, w, h).fill(0x040608);
@@ -251,8 +252,13 @@ export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): Office
     app.stage.addChild(shake);
 
     if (officeTexture) {
-      backdrop = new Sprite(officeTexture);
+      // Панорама — не плоский спрайт, а сетка: её вершины и UV каждый кадр
+      // изгибаются, чтобы фон читался как изогнутая стена (псевдо-3D).
+      backdrop = new MeshPlane({ texture: officeTexture, verticesX: 56, verticesY: 14 });
+      backdrop.autoResize = false;
       backdrop.tint = 0xaab6c2;
+      backdropBasePos = new Float32Array(backdrop.geometry.buffers[0].data as Float32Array);
+      backdropBaseUV = new Float32Array(backdrop.geometry.buffers[1].data as Float32Array);
       shake.addChild(backdrop);
     } else {
       fallback = new Graphics();
@@ -408,6 +414,41 @@ export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): Office
     fx.classList.toggle('is-blackout', snapshot.power.blackout);
   }
 
+  /**
+   * Псевдо-3D панорама: гнём сетку фона, будто она наклеена на цилиндр.
+   * Края экрана уходят вглубь и сжимаются по вертикали, а при повороте
+   * головы (pan) дальняя сторона сжимается чуть сильнее — как в FNAF.
+   */
+  function distortBackdrop(): void {
+    if (!backdrop || !backdropBasePos || !backdropBaseUV) return;
+    const pos = backdrop.geometry.buffers[0];
+    const uv = backdrop.geometry.buffers[1];
+    const posData = pos.data as Float32Array;
+    const uvData = uv.data as Float32Array;
+    const basePos = backdropBasePos;
+    const baseUV = backdropBaseUV;
+    const centerY = backdrop.texture.height / 2;
+    const halfScreen = Math.max(1, screenW / 2);
+
+    for (let i = 0; i < basePos.length / 2; i += 1) {
+      const lx = basePos[i * 2];
+      const ly = basePos[i * 2 + 1];
+      const screenX = backdrop.x + lx * backdrop.scale.x;
+      const nx = clamp((screenX - halfScreen) / halfScreen, -1.25, 1.25);
+
+      const depth = 1 - 0.06 * nx * nx;
+      const turn = 1 + pan * 0.04 * nx;
+      posData[i * 2 + 1] = centerY + (ly - centerY) * depth * turn;
+
+      // Широкоугольный объектив: по краям экрана текстура поджимается к центру.
+      const u = baseUV[i * 2];
+      uvData[i * 2] = clamp(u + (0.5 - u) * 0.08 * nx * nx, 0, 1);
+    }
+
+    pos.update();
+    uv.update();
+  }
+
   function render(snapshot: GameSnapshot, now: number, dtMs: number): void {
     if (!ready || disposed) return;
     if (stage.clientWidth <= 0 || stage.clientHeight <= 0) return;
@@ -423,9 +464,12 @@ export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): Office
     pan = lerp(pan, targetPan + Math.sin(now * 0.00018) * 0.06, Math.min(1, dtMs / 200));
 
     if (backdrop) {
-      const range = Math.max(0, (backdrop.width - screenW) / 2);
-      backdrop.x = (screenW - backdrop.width) / 2 - pan * range;
-      backdrop.y = (screenH - backdrop.height) / 2 - 8;
+      const backdropW = backdrop.texture.width * backdrop.scale.x;
+      const backdropH = backdrop.texture.height * backdrop.scale.y;
+      const range = Math.max(0, (backdropW - screenW) / 2);
+      backdrop.x = (screenW - backdropW) / 2 - pan * range;
+      backdrop.y = (screenH - backdropH) / 2 - 8;
+      distortBackdrop();
     }
 
     let shakeX = 0;
@@ -466,7 +510,16 @@ export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): Office
         screenH,
         stageChildren: shake.children.length,
         backdrop: backdrop
-          ? { w: backdrop.texture.width, h: backdrop.texture.height, x: backdrop.x, y: backdrop.y, width: backdrop.width, height: backdrop.height }
+          ? {
+              w: backdrop.texture.width,
+              h: backdrop.texture.height,
+              x: backdrop.x,
+              y: backdrop.y,
+              scale: backdrop.scale.x,
+              width: backdrop.texture.width * backdrop.scale.x,
+              height: backdrop.texture.height * backdrop.scale.y,
+              mesh: true,
+            }
           : null,
         halls: Object.keys(halls),
         shutters: Object.fromEntries(
@@ -481,7 +534,10 @@ export function createOfficeScene(stage: HTMLElement, core: GameCoreApi): Office
     probe() {
       try {
         app.renderer.render(app.stage);
-        const { pixels, width, height } = app.renderer.extract.pixels(app.stage);
+        const { pixels, width, height } = app.renderer.extract.pixels({
+          target: app.stage,
+          frame: new Rectangle(0, 0, screenW, screenH),
+        });
         const region = (x0: number, y0: number, x1: number, y1: number) => {
           let sum = 0;
           let sumSq = 0;
