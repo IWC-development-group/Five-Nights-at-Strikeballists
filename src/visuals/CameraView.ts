@@ -139,9 +139,11 @@ export function createCameraView(host: HTMLElement, core: GameCoreApi): CameraVi
   function syncFillets(snapshot: GameSnapshot): void {
     const pollock = (snapshot as GameSnapshot & { pollock?: PollockSnapshotView }).pollock;
     const visible = Boolean(pollock && pollock.camera === snapshot.activeCamera && !pollock.rabbitEventActive);
-    const x = Math.min(94, Math.max(6, pollock?.x ?? 50));
-    const y = Math.min(90, Math.max(10, pollock?.y ?? 62));
-    const signature = `${snapshot.activeCamera}|${visible ? `1:${Math.round(x)}:${Math.round(y)}` : '0'}`;
+    // Иконку всегда держим в правом нижнем углу фида: в центре/у краёв она
+    // перекрывала двери и проходы на кадре камеры.
+    const x = 88;
+    const y = 82;
+    const signature = `${snapshot.activeCamera}|${visible ? '1' : '0'}`;
     if (signature === lastFilletSignature) return;
     lastFilletSignature = signature;
     fillets.replaceChildren();

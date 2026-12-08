@@ -85,10 +85,6 @@ export function createRabbitOverlay(videoUrl: string): OverlayView {
   return el('div', { class: 'rabbit-overlay', attrs: { role: 'alert', 'aria-label': 'Случка кроликов' } }, [
     video,
     el('div', { class: 'rabbit-scanlines' }),
-    el('div', { class: 'rabbit-caption' }, [
-      el('span', { class: 'rabbit-caption-kicker', text: '// АВАРИЙНЫЙ СИГНАЛ //' }),
-      el('strong', { text: 'СЛУЧКА КРОЛИКОВ' }),
-    ]),
   ]);
 }
 
