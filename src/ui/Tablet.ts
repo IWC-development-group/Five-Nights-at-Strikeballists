@@ -11,7 +11,16 @@ export interface TabletView {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** Координаты комнат из контракта (сетка 18..82 / 14..86) растягиваем в поле карты. */
-const GRAPH_BOX = { x0: 18, x1: 82, y0: 14, y1: 86, padX: 13, spanX: 74, padY: 10, spanY: 76 };
+const GRAPH_BOX = { x0: 18, x1: 82, y0: 14, y1: 86, padX: 13, spanX: 74, padY: 8, spanY: 68 };
+
+/** Кабинет — не камера, но его позиция нужна на карте, чтобы видеть дистанцию. */
+const OFFICE_ID = 'OFFICE';
+const OFFICE_POINT = { x: 50, y: 92 };
+/** К каким камерам кабинет подключён дверями (из описаний контракта). */
+const OFFICE_DOORS: ReadonlyArray<{ door: 'left' | 'right'; camera: string; label: string }> = [
+  { door: 'left', camera: 'CAM4', label: 'Левая дверь' },
+  { door: 'right', camera: 'CAM10', label: 'Правая дверь' },
+];
 
 function readableCamera(camera: CameraInfo): string {
   return `${camera.code} — ${camera.name}`;
@@ -33,6 +42,7 @@ interface EdgeView {
   path: SVGPathElement;
   from: string;
   to: string;
+  kind: 'room' | 'door';
 }
 
 /** Размер узла в px — синхронизирован со стилями `.cam-node`. */
@@ -162,7 +172,11 @@ export function createTablet(handlers: TabletHandlers): TabletView {
     ]),
     el('div', { class: 'cam-legend' }, [
       el('span', { class: 'cam-legend__item' }, [el('span', { class: 'cam-legend__line' }), 'проход']),
-      el('span', { class: 'cam-legend__item' }, [el('span', { class: 'cam-legend__dot' }), 'аниматроник']),
+      el('span', { class: 'cam-legend__item' }, [
+        el('span', { class: 'cam-legend__line cam-legend__line--door' }),
+        'дверь офиса',
+      ]),
+      el('span', { class: 'cam-legend__item' }, [el('span', { class: 'cam-legend__dot' }), 'подход к двери']),
     ]),
   ]);
 
@@ -253,6 +267,7 @@ export function createTablet(handlers: TabletHandlers): TabletView {
 
     const placed = new Map<string, { x: number; y: number }>();
     for (const camera of cameras) placed.set(camera.id, project(camera));
+    placed.set(OFFICE_ID, OFFICE_POINT);
 
     const seen = new Set<string>();
     for (const camera of cameras) {
@@ -270,8 +285,31 @@ export function createTablet(handlers: TabletHandlers): TabletView {
         path.setAttribute('class', 'cam-edge');
         path.setAttribute('vector-effect', 'non-scaling-stroke');
         edgesLayer.appendChild(path);
-        edges.push({ path, from: camera.id, to: other });
+        edges.push({ path, from: camera.id, to: other, kind: 'room' });
       }
+    }
+
+    // Дверные подходы кабинета: CAM 4 — левая дверь, CAM 10 — правая.
+    // Ведём их по «коридору» ниже CAM 11 и левее колонки CAM 5/8/11, чтобы
+    // линии не проходили сквозь чужие комнаты.
+    for (const { door, camera, label } of OFFICE_DOORS) {
+      const to = placed.get(camera);
+      if (!to) continue;
+      const trunkY = OFFICE_POINT.y - 6;
+      const corridorX = 32;
+      const path = document.createElementNS(SVG_NS, 'path');
+      path.setAttribute(
+        'd',
+        `M ${OFFICE_POINT.x} ${OFFICE_POINT.y} L ${OFFICE_POINT.x} ${trunkY} L ${corridorX} ${trunkY} L ${corridorX} ${to.y.toFixed(2)} L ${to.x.toFixed(2)} ${to.y.toFixed(2)}`,
+      );
+      path.setAttribute('class', 'cam-edge cam-edge--door');
+      path.setAttribute('vector-effect', 'non-scaling-stroke');
+      path.setAttribute('data-door', door);
+      const title = document.createElementNS(SVG_NS, 'title');
+      title.textContent = label;
+      path.appendChild(title);
+      edgesLayer.appendChild(path);
+      edges.push({ path, from: OFFICE_ID, to: camera, kind: 'door' });
     }
 
     for (const camera of cameras) {
@@ -300,6 +338,31 @@ export function createTablet(handlers: TabletHandlers): TabletView {
       nodes.set(camera.id, button);
       graph.appendChild(button);
     }
+
+    // Кабинет: показывает, откуда к нему подходят аниматроники.
+    const office = el(
+      'button',
+      {
+        class: 'cam-node cam-node--office',
+        attrs: {
+          type: 'button',
+          'aria-label': 'Офис — вы здесь',
+          'data-camera': OFFICE_ID,
+        },
+        title: 'Ваш кабинет. Левая дверь — CAM 4, правая — CAM 10.',
+        style: { left: `${OFFICE_POINT.x.toFixed(2)}%`, top: `${OFFICE_POINT.y.toFixed(2)}%` },
+      },
+      [
+        el('span', { class: 'cam-node__chip' }, [
+          el('span', { class: 'cam-node__id', text: 'ОФИС' }),
+          el('span', { class: 'cam-node__flag', attrs: { 'aria-hidden': 'true' } }),
+        ]),
+        el('span', { class: 'cam-node__name', text: 'вы здесь' }),
+      ],
+    );
+    office.addEventListener('click', () => handlers.onClose());
+    nodes.set(OFFICE_ID, office);
+    graph.appendChild(office);
   };
 
   return {
@@ -317,7 +380,22 @@ export function createTablet(handlers: TabletHandlers): TabletView {
         toggleClass(node, 'is-jammed', props.jammed);
       }
 
+      const officeNode = nodes.get(OFFICE_ID);
+      if (officeNode) {
+        toggleClass(
+          officeNode,
+          'is-threat',
+          OFFICE_DOORS.some(({ camera }) => occupied.has(camera)),
+        );
+        toggleClass(officeNode, 'is-jammed', props.jammed);
+      }
+
       for (const edge of edges) {
+        if (edge.kind === 'door') {
+          // Дверной подход подсвечивается, когда в комнате перед дверью кто-то есть.
+          toggleClass(edge.path, 'is-threat', occupied.has(edge.to));
+          continue;
+        }
         toggleClass(
           edge.path,
           'is-active',
