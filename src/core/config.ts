@@ -335,6 +335,7 @@ const SFX_FILES: ReadonlyArray<readonly [SfxKey, string]> = [
   ['sfx:static', 'sfx_static.mp3'],
   ['sfx:knock', 'sfx_knock.mp3'],
   ['sfx:6am', 'sfx_6am.mp3'],
+  ['sfx:pollockPickup', 'sfx_pollockPickup.mp3'],
 ];
 
 function addScreamer(sounds: SoundDefinition[], id: AnimatronicId): void {

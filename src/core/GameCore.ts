@@ -368,6 +368,7 @@ export class GameCore implements GameCoreApi {
     this.rabbitCheckTimerMs = BALANCE.pollock.rabbitCheckMs;
     this.rabbitEligible = true;
     this.bus.emit('pollock:collect', { camera, count: this.pollockCount });
+    this.playSound('sfx:pollockPickup');
     this.scheduleNextPollockSpawn();
   }
 

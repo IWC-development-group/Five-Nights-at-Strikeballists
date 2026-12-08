@@ -94,7 +94,8 @@ export type SfxKey =
   | 'sfx:powerDown'
   | 'sfx:static'
   | 'sfx:knock'
-  | 'sfx:6am';
+  | 'sfx:6am'
+  | 'sfx:pollockPickup';
 
 /** Крик аниматроника при скримере (`<name>_screamerN.mp3`). */
 export type ScreamerKey = `screamer:${AnimatronicId}`;
