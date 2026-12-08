@@ -77,6 +77,18 @@ export class GameCore implements GameCoreApi {
 
   private pendingLose: { cause: 'jumpscare' | 'blackout'; by: AnimatronicId | null } | null = null;
 
+  // Pollock / rabbit event
+  private pollockCount = 0;
+  private pollockCamera: CameraId | null = null;
+  private pollockX = 50;
+  private pollockY = 50;
+  private pollockSpawnTimerMs = 0;
+  private pollockStockExpiresInMs: number | null = null;
+  private rabbitEventActive = false;
+  private rabbitEventRemainingMs = 0;
+  private rabbitCheckTimerMs = 0;
+  private rabbitEligible = false;
+
   constructor(options: GameCoreOptions = {}) {
     this.rng = new Rng(options.random);
     this.audio = options.audio ?? (isBrowser() ? new BrowserAudioEngine() : new NullAudioEngine());
@@ -114,6 +126,9 @@ export class GameCore implements GameCoreApi {
     this.currentAmbient = null;
     this.jeffMusicOn = false;
 
+    this.resetPollockState();
+    this.scheduleNextPollockSpawn();
+
     this.setPhase('playing');
     this.bus.emit('night:start', { night, config: this.config });
     this.bus.emit('hour:change', { hour: 0, clockLabel: clockLabel(0) });
@@ -127,6 +142,7 @@ export class GameCore implements GameCoreApi {
     this.currentAmbient = null;
     this.jeffMusicOn = false;
     this.pendingLose = null;
+    this.resetPollockState();
     this.setPhase('menu');
   }
 
@@ -141,6 +157,12 @@ export class GameCore implements GameCoreApi {
     }
 
     if (this.phase !== 'playing') return;
+
+    // Rabbit event blocks player actions and pauses gameplay timers.
+    if (this.rabbitEventActive) {
+      this.updateRabbitEvent(dt);
+      return;
+    }
 
     // 1. Часы.
     this.elapsedMs += dt;
@@ -179,6 +201,9 @@ export class GameCore implements GameCoreApi {
     }
 
     // 4. Звуковое окружение (зависит от положения Джеффа).
+    // 4. Pollock pickup / rabbit-event timers.
+    this.updatePollock(dt);
+
     this.syncAmbient();
   }
 
@@ -270,6 +295,15 @@ export class GameCore implements GameCoreApi {
       animatronics,
       threatByDoor,
       sabotage: this.ai.sabotage,
+      pollock: {
+        count: this.pollockCount,
+        camera: this.pollockCamera,
+        x: this.pollockX,
+        y: this.pollockY,
+        expiresInMs: this.pollockStockExpiresInMs,
+        rabbitEventActive: this.rabbitEventActive,
+        rabbitEventRemainingMs: this.rabbitEventRemainingMs,
+      },
     };
   }
 
@@ -323,8 +357,114 @@ export class GameCore implements GameCoreApi {
   //  Внутреннее
   // -------------------------------------------------------------------------
 
+  collectPollock(camera: CameraId): void {
+    if (!this.canInteract()) return;
+    if (!this.tabletUp || this.activeCamera !== camera) return;
+    if (this.pollockCamera !== camera) return;
+
+    this.pollockCamera = null;
+    this.pollockCount += 1;
+    this.pollockStockExpiresInMs = BALANCE.pollock.stockLifetimeMs;
+    this.rabbitCheckTimerMs = BALANCE.pollock.rabbitCheckMs;
+    this.rabbitEligible = true;
+    this.bus.emit('pollock:collect', { camera, count: this.pollockCount });
+    this.scheduleNextPollockSpawn();
+  }
+
+  private resetPollockState(): void {
+    this.pollockCount = 0;
+    this.pollockCamera = null;
+    this.pollockX = 50;
+    this.pollockY = 50;
+    this.pollockSpawnTimerMs = 0;
+    this.pollockStockExpiresInMs = null;
+    this.rabbitEventActive = false;
+    this.rabbitEventRemainingMs = 0;
+    this.rabbitCheckTimerMs = BALANCE.pollock.rabbitCheckMs;
+    this.rabbitEligible = false;
+  }
+
+  private scheduleNextPollockSpawn(): void {
+    this.pollockSpawnTimerMs = this.rng.int(BALANCE.pollock.spawnMinMs, BALANCE.pollock.spawnMaxMs);
+  }
+
+  private randomPollockCamera(): CameraId {
+    const idx = this.rng.int(0, CAMERAS.length - 1);
+    return CAMERAS[idx].id;
+  }
+
+  private spawnPollock(): void {
+    this.pollockCamera = this.randomPollockCamera();
+    this.pollockX = this.rng.int(25, 75);
+    this.pollockY = this.rng.int(35, 72);
+    this.pollockSpawnTimerMs = 0;
+    this.bus.emit('pollock:spawn', { camera: this.pollockCamera, x: this.pollockX, y: this.pollockY });
+  }
+
+  private startRabbitEvent(): void {
+    if (this.rabbitEventActive || this.phase !== 'playing') return;
+    this.rabbitEventActive = true;
+    this.rabbitEventRemainingMs = this.rng.int(BALANCE.pollock.rabbitMinMs, BALANCE.pollock.rabbitMaxMs);
+    this.rabbitCheckTimerMs = BALANCE.pollock.rabbitCheckMs;
+    this.rabbitEligible = false;
+    // Hide current pickup while the blocking event is active.
+    this.pollockCamera = null;
+    this.bus.emit('rabbit:start', { durationMs: this.rabbitEventRemainingMs });
+  }
+
+  private endRabbitEvent(): void {
+    if (!this.rabbitEventActive) return;
+    this.rabbitEventActive = false;
+    this.rabbitEventRemainingMs = 0;
+    this.rabbitCheckTimerMs = 0;
+    this.bus.emit('rabbit:end', {});
+    if (this.pollockCamera === null) this.scheduleNextPollockSpawn();
+  }
+
+  private updateRabbitEvent(dt: number): void {
+    this.rabbitEventRemainingMs -= dt;
+    if (this.rabbitEventRemainingMs <= 0) {
+      this.endRabbitEvent();
+    }
+  }
+
+  private updatePollock(dt: number): void {
+    if (this.phase !== 'playing' || this.power.blackout || this.rabbitEventActive) return;
+
+    if (this.pollockCount > 0 && this.pollockStockExpiresInMs !== null) {
+      this.pollockStockExpiresInMs -= dt;
+      if (this.pollockStockExpiresInMs <= 0) {
+        const previousCount = this.pollockCount;
+        this.pollockCount = 0;
+        this.pollockStockExpiresInMs = null;
+        this.rabbitCheckTimerMs = BALANCE.pollock.rabbitCheckMs;
+        this.rabbitEligible = true;
+        this.bus.emit('pollock:expire', { previousCount });
+      }
+    }
+
+    if (this.pollockCamera === null && this.pollockCount >= 0 && !this.rabbitEventActive) {
+      // Spawn only when there is no active pickup.
+      if (this.pollockSpawnTimerMs <= 0) this.scheduleNextPollockSpawn();
+      this.pollockSpawnTimerMs -= dt;
+      if (this.pollockSpawnTimerMs <= 0) {
+        this.spawnPollock();
+      }
+    }
+
+    if (this.rabbitEligible && this.pollockCount === 0 && this.pollockCamera === null && !this.rabbitEventActive) {
+      this.rabbitCheckTimerMs -= dt;
+      if (this.rabbitCheckTimerMs <= 0) {
+        this.rabbitCheckTimerMs = BALANCE.pollock.rabbitCheckMs;
+        if (this.rng.chance(BALANCE.pollock.rabbitChance)) {
+          this.startRabbitEvent();
+        }
+      }
+    }
+  }
+
   private canInteract(): boolean {
-    return this.phase === 'playing' && !this.power.blackout;
+    return this.phase === 'playing' && !this.power.blackout && !this.rabbitEventActive;
   }
 
   private setPhase(phase: GamePhase): void {
@@ -365,6 +505,7 @@ export class GameCore implements GameCoreApi {
   }
 
   private beginBlackout(): void {
+    this.pollockCamera = null;
     for (const side of DOOR_SIDES) {
       if (this.doors[side].closed) {
         this.doors[side].closed = false;

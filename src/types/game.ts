@@ -215,6 +215,24 @@ export interface SabotageState {
   remainingMs: number;
 }
 
+/** "Филе минтая" pickup + "случка кроликов" event state. */
+export interface PollockSnapshot {
+  /** How many fillets player currently has. */
+  count: number;
+  /** Camera where a collectible fillet is currently spawned, or null. */
+  camera: CameraId | null;
+  /** Spawn position on camera feed, percent (0..100). */
+  x: number;
+  /** Spawn position on camera feed, percent (0..100). */
+  y: number;
+  /** Time left until collected stock fully expires to 0, or null when count==0. */
+  expiresInMs: number | null;
+  /** Whether rabbit event is currently blocking gameplay. */
+  rabbitEventActive: boolean;
+  /** Remaining rabbit event time in ms (0 when inactive). */
+  rabbitEventRemainingMs: number;
+}
+
 export interface GameSnapshot {
   phase: GamePhase;
   night: NightNumber;
@@ -236,6 +254,7 @@ export interface GameSnapshot {
   /** Кто стоит у двери (для предупреждения в HUD). */
   threatByDoor: Record<DoorSide, AnimatronicId | null>;
   sabotage: SabotageState | null;
+  pollock: PollockSnapshot;
 }
 
 // ---------------------------------------------------------------------------
@@ -283,6 +302,11 @@ export interface GameEventMap {
   'sound': { key: SoundKey };
   /** Смена эмбиента (планшет поднят/камера переключена). null — тишина. */
   'ambient:change': { key: AmbientKey | null };
+  'pollock:spawn': { camera: CameraId; x: number; y: number };
+  'pollock:collect': { camera: CameraId; count: number };
+  'pollock:expire': { previousCount: number };
+  'rabbit:start': { durationMs: number };
+  'rabbit:end': Record<string, never>;
 }
 
 export type GameEventName = keyof GameEventMap;
@@ -316,6 +340,8 @@ export interface GameCoreApi {
   setTabletUp(up: boolean): void;
   toggleTablet(): void;
   selectCamera(camera: CameraId): void;
+  /** Collect pollock fillet on active camera (no-op if invalid state). */
+  collectPollock(camera: CameraId): void;
 
   // --- Чтение состояния ---
   getSnapshot(): GameSnapshot;

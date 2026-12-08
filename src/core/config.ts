@@ -264,6 +264,21 @@ export const BALANCE = {
     /** Максимальная пауза тьмы перед скримером. */
     maxDelayMs: 20_000,
   },
+
+  pollock: {
+    /** Delay before spawning the next pollock pickup when none is on map. */
+    spawnMinMs: 18_000,
+    spawnMaxMs: 30_000,
+    /** How long collected stock lasts before fully resetting to 0. */
+    stockLifetimeMs: 25_000,
+    /** While count is 0, check rabbit-event chance every N ms. */
+    rabbitCheckMs: 8_000,
+    /** Chance to trigger rabbit event on each check when count is 0. */
+    rabbitChance: 0.35,
+    /** Rabbit event duration range. */
+    rabbitMinMs: 10_000,
+    rabbitMaxMs: 15_000,
+  },
 } as const;
 
 // ---------------------------------------------------------------------------
